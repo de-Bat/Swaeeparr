@@ -1,0 +1,40 @@
+.shell {
+  min-height: 100%;
+}
+
+.sidebarSlot {
+  position: fixed;
+  top: 56px;
+  bottom: 0;
+  left: 0;
+  width: 210px;
+  z-index: 20;
+}
+
+.content {
+  margin: 56px 0 0 210px;
+  min-height: calc(100vh - 56px);
+}
+
+.contentMobile {
+  margin-top: 56px;
+  min-height: calc(100vh - 56px);
+}
+
+.backdrop {
+  position: fixed;
+  inset: 56px 0 0 0;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 24;
+}
+
+.drawer {
+  position: fixed;
+  top: 56px;
+  bottom: 0;
+  left: 0;
+  width: 240px;
+  max-width: 85vw;
+  z-index: 25;
+  box-shadow: 4px 0 12px rgba(0, 0, 0, 0.5);
+}

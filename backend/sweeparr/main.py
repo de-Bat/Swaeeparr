@@ -1,8 +1,11 @@
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from sweeparr import auth
 from sweeparr.api import candidates, history, library, settings, system, widget
@@ -12,9 +15,33 @@ from sweeparr.scheduler import start_scheduler, stop_scheduler
 from sweeparr.settings_store import SettingsStore, seed_services
 
 API_PREFIX = "/api/v1"
+DEFAULT_STATIC_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
-def create_app(config_path: Path | None = None) -> FastAPI:
+def static_dir() -> Path:
+    """Built SPA location: SWEEPARR_STATIC_DIR, default <repo>/frontend/dist."""
+    return Path(os.environ.get("SWEEPARR_STATIC_DIR", DEFAULT_STATIC_DIR))
+
+
+def mount_spa(app: FastAPI, directory: Path) -> None:
+    """Serve built assets and fall back to index.html for any non-API GET path."""
+    index = directory / "index.html"
+    assets = directory / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets), name="assets")
+    root = directory.resolve()
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def spa(path: str) -> FileResponse:
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404, "Not Found")
+        candidate = (directory / path).resolve()
+        if path and candidate.is_file() and candidate.is_relative_to(root):
+            return FileResponse(candidate)
+        return FileResponse(index)
+
+
+def create_app(config_path: Path | None = None, static_path: Path | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         directory = config_path if config_path is not None else config_dir()
@@ -48,6 +75,9 @@ def create_app(config_path: Path | None = None) -> FastAPI:
     protected.include_router(system.tasks_router)
     api.include_router(protected)
     app.include_router(api)
+    spa_dir = static_path if static_path is not None else static_dir()
+    if (spa_dir / "index.html").is_file():
+        mount_spa(app, spa_dir)
     return app
 
 
