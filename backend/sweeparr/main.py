@@ -80,5 +80,3 @@ def create_app(config_path: Path | None = None, static_path: Path | None = None)
         mount_spa(app, spa_dir)
     return app
 
-
-app = create_app()

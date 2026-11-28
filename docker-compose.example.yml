@@ -1,0 +1,20 @@
+services:
+  sweeparr:
+    image: sweeparr:latest   # build locally: docker build -t sweeparr .
+    container_name: sweeparr
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Asia/Jerusalem
+    volumes:
+      - ./config:/config
+    ports:
+      - "7979:7979"
+    networks:
+      - arr
+    restart: unless-stopped
+
+networks:
+  arr:
+    external: true   # the existing network your Radarr/Sonarr/Jellyfin containers share
+    name: arr
