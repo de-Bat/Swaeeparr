@@ -1,0 +1,55 @@
+{
+ "id": 438631,
+ "results": {
+  "US": {
+   "link": "https://www.themoviedb.org/movie/438631-dune/watch?locale=US",
+   "flatrate": [
+    {
+     "logo_path": "/x.jpg",
+     "provider_id": 1899,
+     "provider_name": "Max",
+     "display_priority": 1
+    }
+   ]
+  },
+  "IL": {
+   "link": "https://www.themoviedb.org/movie/438631-dune/watch?locale=IL",
+   "flatrate": [
+    {
+     "logo_path": "/a.jpg",
+     "provider_id": 8,
+     "provider_name": "Netflix",
+     "display_priority": 0
+    },
+    {
+     "logo_path": "/b.jpg",
+     "provider_id": 350,
+     "provider_name": "Apple TV Plus",
+     "display_priority": 1
+    },
+    {
+     "logo_path": "/c.jpg",
+     "provider_id": 9999,
+     "provider_name": "Some Local Thing",
+     "display_priority": 2
+    }
+   ],
+   "rent": [
+    {
+     "logo_path": "/d.jpg",
+     "provider_id": 2,
+     "provider_name": "Apple TV",
+     "display_priority": 3
+    }
+   ],
+   "buy": [
+    {
+     "logo_path": "/d.jpg",
+     "provider_id": 3,
+     "provider_name": "Google Play Movies",
+     "display_priority": 4
+    }
+   ]
+  }
+ }
+}

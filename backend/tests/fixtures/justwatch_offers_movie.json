@@ -1,0 +1,167 @@
+{
+ "data": {
+  "node": {
+   "id": "tm305113",
+   "content": {
+    "title": "חולית",
+    "originalReleaseYear": 2021,
+    "externalIds": {
+     "imdbId": "tt1160419",
+     "tmdbId": "438631"
+    }
+   },
+   "offers": [
+    {
+     "monetizationType": "FLATRATE",
+     "presentationType": "SD",
+     "standardWebURL": "https://www.hbomax.com/il/en/movie/e7dc7b3a-a494-4ef1-8107-f4308aa6bbf7",
+     "subtitleLanguages": [],
+     "videoTechnology": [],
+     "package": {
+      "packageId": 1899,
+      "clearName": "HBO Max",
+      "technicalName": "max"
+     }
+    },
+    {
+     "monetizationType": "FLATRATE",
+     "presentationType": "HD",
+     "standardWebURL": "https://www.hbomax.com/il/en/movie/e7dc7b3a-a494-4ef1-8107-f4308aa6bbf7",
+     "subtitleLanguages": [],
+     "videoTechnology": [],
+     "package": {
+      "packageId": 1899,
+      "clearName": "HBO Max",
+      "technicalName": "max"
+     }
+    },
+    {
+     "monetizationType": "BUY",
+     "presentationType": "SD",
+     "standardWebURL": "https://tv.apple.com/il/movie/%D7%97%D7%95%D7%9C%D7%99%D7%AA/umc.cmc.2l7qj9p33t3jww1roxi8cgiw5?at=1000l3V2&ct=app_tv&itscg=30200&itsct=justwatch_tv&playableId=tvs.sbd.9001%3A1585877256",
+     "subtitleLanguages": [
+      "ar",
+      "bg",
+      "cs",
+      "da",
+      "el",
+      "es",
+      "et",
+      "fi",
+      "fr",
+      "he",
+      "hu",
+      "id",
+      "is",
+      "ja",
+      "ko",
+      "lt",
+      "lv",
+      "nl",
+      "no",
+      "pl",
+      "pt",
+      "ru",
+      "sk",
+      "sl",
+      "sv",
+      "th",
+      "tr"
+     ],
+     "videoTechnology": [
+      "DOLBY_VISION"
+     ],
+     "package": {
+      "packageId": 2,
+      "clearName": "Apple TV Store",
+      "technicalName": "itunes"
+     }
+    },
+    {
+     "monetizationType": "BUY",
+     "presentationType": "HD",
+     "standardWebURL": "https://tv.apple.com/il/movie/%D7%97%D7%95%D7%9C%D7%99%D7%AA/umc.cmc.2l7qj9p33t3jww1roxi8cgiw5?at=1000l3V2&ct=app_tv&itscg=30200&itsct=justwatch_tv&playableId=tvs.sbd.9001%3A1585877256",
+     "subtitleLanguages": [
+      "ar",
+      "bg",
+      "cs",
+      "da",
+      "el",
+      "es",
+      "et",
+      "fi",
+      "fr",
+      "he",
+      "hu",
+      "id",
+      "is",
+      "ja",
+      "ko",
+      "lt",
+      "lv",
+      "nl",
+      "no",
+      "pl",
+      "pt",
+      "ru",
+      "sk",
+      "sl",
+      "sv",
+      "th",
+      "tr"
+     ],
+     "videoTechnology": [
+      "DOLBY_VISION"
+     ],
+     "package": {
+      "packageId": 2,
+      "clearName": "Apple TV Store",
+      "technicalName": "itunes"
+     }
+    },
+    {
+     "monetizationType": "BUY",
+     "presentationType": "_4K",
+     "standardWebURL": "https://tv.apple.com/il/movie/%D7%97%D7%95%D7%9C%D7%99%D7%AA/umc.cmc.2l7qj9p33t3jww1roxi8cgiw5?at=1000l3V2&ct=app_tv&itscg=30200&itsct=justwatch_tv&playableId=tvs.sbd.9001%3A1585877256",
+     "subtitleLanguages": [
+      "ar",
+      "bg",
+      "cs",
+      "da",
+      "el",
+      "es",
+      "et",
+      "fi",
+      "fr",
+      "he",
+      "hu",
+      "id",
+      "is",
+      "ja",
+      "ko",
+      "lt",
+      "lv",
+      "nl",
+      "no",
+      "pl",
+      "pt",
+      "ru",
+      "sk",
+      "sl",
+      "sv",
+      "th",
+      "tr"
+     ],
+     "videoTechnology": [
+      "DOLBY_VISION"
+     ],
+     "package": {
+      "packageId": 2,
+      "clearName": "Apple TV Store",
+      "technicalName": "itunes"
+     }
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,83 @@
+{
+ "data": {
+  "popularTitles": {
+   "edges": [
+    {
+     "node": {
+      "id": "ts38796",
+      "objectType": "SHOW",
+      "objectId": 38796,
+      "content": {
+       "title": "דברים מוזרים",
+       "originalReleaseYear": 2016,
+       "externalIds": {
+        "imdbId": "tt4574334",
+        "tmdbId": "342640"
+       }
+      }
+     }
+    },
+    {
+     "node": {
+      "id": "ts390315",
+      "objectType": "SHOW",
+      "objectId": 390315,
+      "content": {
+       "title": "דברים מוזרים: סיפורים מ-1985",
+       "originalReleaseYear": 2026,
+       "externalIds": {
+        "imdbId": "tt27486290",
+        "tmdbId": "224263"
+       }
+      }
+     }
+    },
+    {
+     "node": {
+      "id": "ts76509",
+      "objectType": "SHOW",
+      "objectId": 76509,
+      "content": {
+       "title": "מאחורי 'דברים מוזרים'",
+       "originalReleaseYear": 2017,
+       "externalIds": {
+        "imdbId": "tt7570990",
+        "tmdbId": "74851"
+       }
+      }
+     }
+    },
+    {
+     "node": {
+      "id": "ts521788",
+      "objectType": "SHOW",
+      "objectId": 521788,
+      "content": {
+       "title": "Stranger things",
+       "originalReleaseYear": 0,
+       "externalIds": {
+        "imdbId": null,
+        "tmdbId": "314467"
+       }
+      }
+     }
+    },
+    {
+     "node": {
+      "id": "ts563230",
+      "objectType": "SHOW",
+      "objectId": 563230,
+      "content": {
+       "title": "Other Worlds: A Stranger Things Adventure",
+       "originalReleaseYear": 0,
+       "externalIds": {
+        "imdbId": "tt21228028",
+        "tmdbId": "341243"
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+}

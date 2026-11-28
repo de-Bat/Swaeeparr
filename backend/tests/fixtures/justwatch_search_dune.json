@@ -1,0 +1,83 @@
+{
+ "data": {
+  "popularTitles": {
+   "edges": [
+    {
+     "node": {
+      "id": "tm305113",
+      "objectType": "MOVIE",
+      "objectId": 305113,
+      "content": {
+       "title": "חולית",
+       "originalReleaseYear": 2021,
+       "externalIds": {
+        "imdbId": "tt1160419",
+        "tmdbId": "438631"
+       }
+      }
+     }
+    },
+    {
+     "node": {
+      "id": "tm166964",
+      "objectType": "MOVIE",
+      "objectId": 166964,
+      "content": {
+       "title": "חולית",
+       "originalReleaseYear": 1984,
+       "externalIds": {
+        "imdbId": "tt0087182",
+        "tmdbId": "841"
+       }
+      }
+     }
+    },
+    {
+     "node": {
+      "id": "tm1134349",
+      "objectType": "MOVIE",
+      "objectId": 1134349,
+      "content": {
+       "title": "Dune",
+       "originalReleaseYear": 2020,
+       "externalIds": {
+        "imdbId": "tt12451788",
+        "tmdbId": "697620"
+       }
+      }
+     }
+    },
+    {
+     "node": {
+      "id": "tm1133934",
+      "objectType": "MOVIE",
+      "objectId": 1133934,
+      "content": {
+       "title": "חולית: חלק שני",
+       "originalReleaseYear": 2024,
+       "externalIds": {
+        "imdbId": "tt15239678",
+        "tmdbId": "693134"
+       }
+      }
+     }
+    },
+    {
+     "node": {
+      "id": "tm1482645",
+      "objectType": "MOVIE",
+      "objectId": 1482645,
+      "content": {
+       "title": "חולית: חלק שלישי",
+       "originalReleaseYear": 2026,
+       "externalIds": {
+        "imdbId": "tt31378509",
+        "tmdbId": "1170608"
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+}

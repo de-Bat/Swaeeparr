@@ -1,0 +1,22 @@
+{
+ "results": [
+  {
+   "display_priorities": {
+    "IL": 0
+   },
+   "display_priority": 0,
+   "logo_path": "/a.jpg",
+   "provider_name": "Netflix",
+   "provider_id": 8
+  },
+  {
+   "display_priorities": {
+    "IL": 2
+   },
+   "display_priority": 2,
+   "logo_path": "/c.jpg",
+   "provider_name": "Apple TV Plus",
+   "provider_id": 350
+  }
+ ]
+}

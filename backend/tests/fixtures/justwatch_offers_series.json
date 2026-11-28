@@ -1,0 +1,172 @@
+{
+ "data": {
+  "node": {
+   "id": "ts38796",
+   "content": {
+    "title": "דברים מוזרים",
+    "originalReleaseYear": 2016,
+    "externalIds": {
+     "imdbId": "tt4574334",
+     "tmdbId": "342640"
+    }
+   },
+   "seasons": [
+    {
+     "content": {
+      "seasonNumber": 1
+     },
+     "offers": [
+      {
+       "monetizationType": "FLATRATE",
+       "presentationType": "SD",
+       "standardWebURL": "https://www.netflix.com/title/82939566",
+       "subtitleLanguages": [],
+       "videoTechnology": [],
+       "package": {
+        "packageId": 8,
+        "clearName": "Netflix",
+        "technicalName": "netflix"
+       }
+      },
+      {
+       "monetizationType": "FLATRATE",
+       "presentationType": "HD",
+       "standardWebURL": "https://www.netflix.com/title/82939566",
+       "subtitleLanguages": [],
+       "videoTechnology": [],
+       "package": {
+        "packageId": 8,
+        "clearName": "Netflix",
+        "technicalName": "netflix"
+       }
+      }
+     ]
+    },
+    {
+     "content": {
+      "seasonNumber": 2
+     },
+     "offers": [
+      {
+       "monetizationType": "FLATRATE",
+       "presentationType": "SD",
+       "standardWebURL": "https://www.netflix.com/title/80057281",
+       "subtitleLanguages": [],
+       "videoTechnology": [],
+       "package": {
+        "packageId": 8,
+        "clearName": "Netflix",
+        "technicalName": "netflix"
+       }
+      },
+      {
+       "monetizationType": "FLATRATE",
+       "presentationType": "HD",
+       "standardWebURL": "https://www.netflix.com/title/80057281",
+       "subtitleLanguages": [],
+       "videoTechnology": [],
+       "package": {
+        "packageId": 8,
+        "clearName": "Netflix",
+        "technicalName": "netflix"
+       }
+      }
+     ]
+    },
+    {
+     "content": {
+      "seasonNumber": 3
+     },
+     "offers": [
+      {
+       "monetizationType": "FLATRATE",
+       "presentationType": "SD",
+       "standardWebURL": "https://www.netflix.com/title/80057281",
+       "subtitleLanguages": [],
+       "videoTechnology": [],
+       "package": {
+        "packageId": 8,
+        "clearName": "Netflix",
+        "technicalName": "netflix"
+       }
+      },
+      {
+       "monetizationType": "FLATRATE",
+       "presentationType": "HD",
+       "standardWebURL": "https://www.netflix.com/title/80057281",
+       "subtitleLanguages": [],
+       "videoTechnology": [],
+       "package": {
+        "packageId": 8,
+        "clearName": "Netflix",
+        "technicalName": "netflix"
+       }
+      }
+     ]
+    },
+    {
+     "content": {
+      "seasonNumber": 4
+     },
+     "offers": [
+      {
+       "monetizationType": "FLATRATE",
+       "presentationType": "SD",
+       "standardWebURL": "https://www.netflix.com/title/80057281",
+       "subtitleLanguages": [],
+       "videoTechnology": [],
+       "package": {
+        "packageId": 8,
+        "clearName": "Netflix",
+        "technicalName": "netflix"
+       }
+      },
+      {
+       "monetizationType": "FLATRATE",
+       "presentationType": "HD",
+       "standardWebURL": "https://www.netflix.com/title/80057281",
+       "subtitleLanguages": [],
+       "videoTechnology": [],
+       "package": {
+        "packageId": 8,
+        "clearName": "Netflix",
+        "technicalName": "netflix"
+       }
+      }
+     ]
+    },
+    {
+     "content": {
+      "seasonNumber": 5
+     },
+     "offers": [
+      {
+       "monetizationType": "FLATRATE",
+       "presentationType": "SD",
+       "standardWebURL": "https://www.netflix.com/title/80057281",
+       "subtitleLanguages": [],
+       "videoTechnology": [],
+       "package": {
+        "packageId": 8,
+        "clearName": "Netflix",
+        "technicalName": "netflix"
+       }
+      },
+      {
+       "monetizationType": "FLATRATE",
+       "presentationType": "HD",
+       "standardWebURL": "https://www.netflix.com/title/80057281",
+       "subtitleLanguages": [],
+       "videoTechnology": [],
+       "package": {
+        "packageId": 8,
+        "clearName": "Netflix",
+        "technicalName": "netflix"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

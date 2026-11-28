@@ -1,0 +1,326 @@
+{
+ "data": {
+  "packages": [
+   {
+    "packageId": 8,
+    "clearName": "Netflix",
+    "technicalName": "netflix",
+    "monetizationTypes": [
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 119,
+    "clearName": "Amazon Prime Video",
+    "technicalName": "amazonprimevideo",
+    "monetizationTypes": [
+     "FLATRATE",
+     "FREE"
+    ]
+   },
+   {
+    "packageId": 350,
+    "clearName": "Apple TV",
+    "technicalName": "appletvplus",
+    "monetizationTypes": [
+     "FLATRATE",
+     "FREE"
+    ]
+   },
+   {
+    "packageId": 393,
+    "clearName": "FlixOlé",
+    "technicalName": "flixole",
+    "monetizationTypes": [
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 2791,
+    "clearName": "JustWatch TV Beta",
+    "technicalName": "justwatchtvbeta",
+    "monetizationTypes": [
+     "FREE"
+    ]
+   },
+   {
+    "packageId": 232,
+    "clearName": "Zee5",
+    "technicalName": "zee5",
+    "monetizationTypes": [
+     "ADS",
+     "FLATRATE",
+     "FREE",
+     "RENT"
+    ]
+   },
+   {
+    "packageId": 309,
+    "clearName": "Sun Nxt",
+    "technicalName": "sunnxt",
+    "monetizationTypes": [
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 534,
+    "clearName": "Argo",
+    "technicalName": "argo",
+    "monetizationTypes": [
+     "ADS",
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 190,
+    "clearName": "Curiosity Stream",
+    "technicalName": "curiositystream",
+    "monetizationTypes": [
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 1715,
+    "clearName": "Shahid VIP",
+    "technicalName": "shahidvip",
+    "monetizationTypes": [
+     "ADS",
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 638,
+    "clearName": "Public Domain Movies",
+    "technicalName": "publicdomainmovies",
+    "monetizationTypes": [
+     "FREE"
+    ]
+   },
+   {
+    "packageId": 551,
+    "clearName": "Magellan TV",
+    "technicalName": "magellantv",
+    "monetizationTypes": [
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 554,
+    "clearName": "BroadwayHD",
+    "technicalName": "broadwayhd",
+    "monetizationTypes": [
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 546,
+    "clearName": "WOW Presents Plus",
+    "technicalName": "wowpresentsplus",
+    "monetizationTypes": [
+     "FLATRATE",
+     "FREE"
+    ]
+   },
+   {
+    "packageId": 444,
+    "clearName": "Dekkoo",
+    "technicalName": "dekkoo",
+    "monetizationTypes": [
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 559,
+    "clearName": "Filmzie",
+    "technicalName": "filmzie",
+    "monetizationTypes": [
+     "ADS"
+    ]
+   },
+   {
+    "packageId": 567,
+    "clearName": "True Story",
+    "technicalName": "truestory",
+    "monetizationTypes": [
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 344,
+    "clearName": "Rakuten Viki",
+    "technicalName": "viki",
+    "monetizationTypes": [
+     "ADS",
+     "FLATRATE",
+     "RENT"
+    ]
+   },
+   {
+    "packageId": 315,
+    "clearName": "Hoichoi",
+    "technicalName": "hoichoi",
+    "monetizationTypes": [
+     "FLATRATE",
+     "FREE"
+    ]
+   },
+   {
+    "packageId": 677,
+    "clearName": "Eventive",
+    "technicalName": "eventive",
+    "monetizationTypes": [
+     "FREE",
+     "RENT"
+    ]
+   },
+   {
+    "packageId": 692,
+    "clearName": "Cultpix",
+    "technicalName": "cultpix",
+    "monetizationTypes": [
+     "FLATRATE",
+     "FREE"
+    ]
+   },
+   {
+    "packageId": 581,
+    "clearName": "iQIYI",
+    "technicalName": "iqiyi",
+    "monetizationTypes": [
+     "ADS",
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 498,
+    "clearName": "South Park",
+    "technicalName": "southpark",
+    "monetizationTypes": [
+     "ADS"
+    ]
+   },
+   {
+    "packageId": 2,
+    "clearName": "Apple TV Store",
+    "technicalName": "itunes",
+    "monetizationTypes": [
+     "BUY",
+     "FLATRATE",
+     "FREE",
+     "RENT"
+    ]
+   },
+   {
+    "packageId": 283,
+    "clearName": "Crunchyroll",
+    "technicalName": "crunchyroll",
+    "monetizationTypes": [
+     "ADS",
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 538,
+    "clearName": "Plex",
+    "technicalName": "plex",
+    "monetizationTypes": [
+     "ADS",
+     "RENT"
+    ]
+   },
+   {
+    "packageId": 2330,
+    "clearName": "Jolt Film",
+    "technicalName": "joltfilm",
+    "monetizationTypes": [
+     "RENT"
+    ]
+   },
+   {
+    "packageId": 2478,
+    "clearName": "FOUND TV",
+    "technicalName": "foundtv",
+    "monetizationTypes": [
+     "ADS"
+    ]
+   },
+   {
+    "packageId": 11,
+    "clearName": "MUBI",
+    "technicalName": "mubi",
+    "monetizationTypes": [
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 2555,
+    "clearName": "Bloodstream",
+    "technicalName": "bloodstream",
+    "monetizationTypes": [
+     "BUY",
+     "FLATRATE",
+     "FREE",
+     "RENT"
+    ]
+   },
+   {
+    "packageId": 2565,
+    "clearName": "MovieMe",
+    "technicalName": "movieme",
+    "monetizationTypes": [
+     "RENT"
+    ]
+   },
+   {
+    "packageId": 2603,
+    "clearName": "KableOne",
+    "technicalName": "kableone",
+    "monetizationTypes": [
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 2620,
+    "clearName": "CaixaForum+",
+    "technicalName": "caixaforumplus",
+    "monetizationTypes": [
+     "FREE"
+    ]
+   },
+   {
+    "packageId": 2623,
+    "clearName": "Artiflix",
+    "technicalName": "artflix",
+    "monetizationTypes": [
+     "FLATRATE",
+     "FREE"
+    ]
+   },
+   {
+    "packageId": 2685,
+    "clearName": "Artify",
+    "technicalName": "artify",
+    "monetizationTypes": [
+     "FLATRATE",
+     "RENT"
+    ]
+   },
+   {
+    "packageId": 1899,
+    "clearName": "HBO Max",
+    "technicalName": "max",
+    "monetizationTypes": [
+     "FLATRATE"
+    ]
+   },
+   {
+    "packageId": 2765,
+    "clearName": "Pijama Films",
+    "technicalName": "pijamafilms",
+    "monetizationTypes": [
+     "RENT"
+    ]
+   }
+  ]
+ }
+}
