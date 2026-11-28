@@ -1,0 +1,62 @@
+.card {
+  display: flex;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.tile {
+  flex-direction: column;
+}
+
+.row {
+  flex-direction: row;
+  cursor: pointer;
+}
+
+.poster {
+  flex: none;
+  background: var(--bg-input);
+  object-fit: cover;
+}
+
+.tile .poster {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+}
+
+.row .poster {
+  width: 72px;
+  min-height: 108px;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.title {
+  color: var(--text-strong);
+  font-weight: 500;
+}
+
+.year {
+  color: var(--text-muted);
+}

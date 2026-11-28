@@ -2,12 +2,12 @@ import { useEffect } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { setUnauthorizedHandler } from "./api";
 import Layout from "./layout/Layout";
+import Candidates from "./pages/Candidates";
 import Login from "./pages/Login";
 import Placeholder from "./pages/Placeholder";
 import RequireAuth from "./RequireAuth";
 
 const PAGES: [string, string][] = [
-  ["/candidates", "Candidates"],
   ["/library", "Library"],
   ["/history", "History"],
   ["/settings/connect", "Connect"],
@@ -38,6 +38,7 @@ export default function App() {
         <Route element={<RequireAuth />}>
           <Route element={<Layout />}>
             <Route path="/" element={<Navigate to="/candidates" replace />} />
+            <Route path="/candidates" element={<Candidates />} />
             {PAGES.map(([path, title]) => (
               <Route key={path} path={path} element={<Placeholder title={title} />} />
             ))}
