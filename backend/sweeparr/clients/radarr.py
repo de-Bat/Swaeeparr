@@ -35,6 +35,8 @@ class RadarrClient(ApiClient):
             files = (
                 await self._call("GET", "/api/v3/moviefile", params={"movieId": movie_id})
             ).json()
+            if any(f.get("movieId") != movie_id for f in files):
+                raise UpstreamError("radarr", 0, "file list not scoped to requested id")
             for f in files:
                 try:
                     await self._call("DELETE", f"/api/v3/moviefile/{f['id']}")

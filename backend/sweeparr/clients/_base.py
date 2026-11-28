@@ -24,7 +24,7 @@ class ApiClient:
             json=json,
             params=params,
         )
-        if resp.status_code >= 400:
+        if resp.status_code >= 300 and resp.status_code != 304:
             raise UpstreamError(self.service, resp.status_code, resp.text[:200])
         return resp
 

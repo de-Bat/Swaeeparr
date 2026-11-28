@@ -56,6 +56,20 @@ async def test_backoff_honours_retry_after(sleeps):
 
 
 @respx.mock
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [("inf", 1.0), ("nan", 1.0), ("-5", 1.0), ("3600", 60.0), ("0", 0.0)],
+)
+async def test_retry_after_is_finite_and_clamped(sleeps, header, expected):
+    respx.get(URL).mock(
+        side_effect=[httpx.Response(429, headers={"Retry-After": header}), httpx.Response(200)]
+    )
+    async with httpx.AsyncClient() as c:
+        await request_with_backoff(c, "GET", URL, throttle=None)
+    assert sleeps == [expected]
+
+
+@respx.mock
 async def test_client_error_not_retried(sleeps):
     route = respx.get(URL).mock(return_value=httpx.Response(404))
     async with httpx.AsyncClient() as c:

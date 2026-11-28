@@ -17,7 +17,10 @@ class SonarrClient(ApiClient):
 
     async def _episode_files(self, series_id: int) -> list[dict]:
         resp = await self._call("GET", "/api/v3/episodefile", params={"seriesId": series_id})
-        return resp.json()
+        files = resp.json()
+        if any(f.get("seriesId") != series_id for f in files):
+            raise UpstreamError("sonarr", 0, "file list not scoped to requested id")
+        return files
 
     async def seasons_with_files(self, series_id: int) -> set[int]:
         return {f["seasonNumber"] for f in await self._episode_files(series_id)}
@@ -42,22 +45,21 @@ class SonarrClient(ApiClient):
             if s.get("seasonNumber") == season:
                 s["monitored"] = False
         await self._call("PUT", f"/api/v3/series/{series_id}", json=series)
-
-        episodes = (
-            await self._call(
-                "GET", "/api/v3/episode", params={"seriesId": series_id, "seasonNumber": season}
-            )
-        ).json()
-        episode_ids = [e["id"] for e in episodes]
-        if episode_ids:
-            await self._call(
-                "PUT",
-                "/api/v3/episode/monitor",
-                json={"episodeIds": episode_ids, "monitored": False},
-            )
         actions = [f"Sonarr: unmonitored season {season}"]
 
         try:
+            episodes = (
+                await self._call(
+                    "GET", "/api/v3/episode", params={"seriesId": series_id, "seasonNumber": season}
+                )
+            ).json()
+            episode_ids = [e["id"] for e in episodes]
+            if episode_ids:
+                await self._call(
+                    "PUT",
+                    "/api/v3/episode/monitor",
+                    json={"episodeIds": episode_ids, "monitored": False},
+                )
             files = [
                 f["id"]
                 for f in await self._episode_files(series_id)

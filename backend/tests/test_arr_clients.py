@@ -47,7 +47,7 @@ def mock_radarr(files=()):
         )
     )
     mf = respx.get(RADARR + "/api/v3/moviefile", params={"movieId": "5"}).mock(
-        return_value=httpx.Response(200, json=[{"id": i} for i in files])
+        return_value=httpx.Response(200, json=[{"id": i, "movieId": 5} for i in files])
     )
     dels = {
         i: respx.delete(RADARR + f"/api/v3/moviefile/{i}").mock(return_value=httpx.Response(200))
@@ -159,9 +159,9 @@ def mock_sonarr():
         return_value=httpx.Response(
             200,
             json=[
-                {"id": 1, "seasonNumber": 1},
-                {"id": 2, "seasonNumber": 1},
-                {"id": 3, "seasonNumber": 2},
+                {"id": 1, "seasonNumber": 1, "seriesId": 7},
+                {"id": 2, "seasonNumber": 1, "seriesId": 7},
+                {"id": 3, "seasonNumber": 2, "seriesId": 7},
             ],
         )
     )
@@ -207,7 +207,7 @@ async def test_sonarr_delete_season_keeps_series_monitored(http):
 @respx.mock
 async def test_sonarr_delete_season_no_files_skips_delete(http):
     _, mon, files, bulk, _ = mock_sonarr()
-    files.mock(return_value=httpx.Response(200, json=[{"id": 3, "seasonNumber": 2}]))
+    files.mock(return_value=httpx.Response(200, json=[{"id": 3, "seasonNumber": 2, "seriesId": 7}]))
     actions = await SonarrClient(http, SONARR, "K").delete_season(7, 1)
     assert mon.called and not bulk.called
     assert actions[-1] == "Sonarr: no files to delete"
@@ -366,10 +366,94 @@ async def test_sonarr_exclusion_failure_after_delete_is_partial(http):
 async def test_sonarr_delete_season_episode_monitor_failure_deletes_nothing(http):
     _, mon, files, bulk, _ = mock_sonarr()
     mon.mock(return_value=httpx.Response(400, text="bad"))
-    with pytest.raises(UpstreamError) as e:
+    with pytest.raises(PartialDeleteError) as e:
         await SonarrClient(http, SONARR, "K").delete_season(7, 1)
-    assert not isinstance(e.value, PartialDeleteError)
+    assert e.value.actions == ["Sonarr: unmonitored season 1"]
+    assert e.value.status == 400
     assert not files.called and not bulk.called
+
+
+@respx.mock
+async def test_sonarr_delete_season_episode_list_failure_is_partial(http):
+    _, _, files, bulk, _ = mock_sonarr()
+    respx.get(SONARR + "/api/v3/episode", params={"seriesId": "7", "seasonNumber": "1"}).mock(
+        return_value=httpx.Response(500)
+    )
+    with pytest.raises(PartialDeleteError) as e:
+        await SonarrClient(http, SONARR, "K").delete_season(7, 1)
+    assert e.value.actions == ["Sonarr: unmonitored season 1"]
+    assert not files.called and not bulk.called
+
+
+@respx.mock
+async def test_radarr_foreign_file_aborts_before_any_delete(http):
+    _, mf, dels, excl = mock_radarr(files=[11, 12])
+    mf.mock(
+        return_value=httpx.Response(
+            200, json=[{"id": 11, "movieId": 5}, {"id": 12, "movieId": 99}]
+        )
+    )
+    with pytest.raises(PartialDeleteError) as e:
+        await RadarrClient(http, RADARR, "K").delete_files_and_unmonitor(5, add_exclusion=True)
+    assert e.value.actions == ["Radarr: unmonitored"]
+    assert "not scoped" in e.value.message
+    assert not dels[11].called and not dels[12].called and not excl.called
+
+
+@respx.mock
+async def test_radarr_file_without_movie_id_aborts(http):
+    _, mf, dels, _ = mock_radarr(files=[11])
+    mf.mock(return_value=httpx.Response(200, json=[{"id": 11}]))
+    with pytest.raises(PartialDeleteError):
+        await RadarrClient(http, RADARR, "K").delete_files_and_unmonitor(5, add_exclusion=False)
+    assert not dels[11].called
+
+
+@respx.mock
+@pytest.mark.parametrize("bad", [{"id": 3, "seasonNumber": 1, "seriesId": 8}, {"id": 3, "seasonNumber": 1}])
+async def test_sonarr_foreign_file_aborts_season_delete(http, bad):
+    _, _, files, bulk, _ = mock_sonarr()
+    files.mock(
+        return_value=httpx.Response(200, json=[{"id": 1, "seasonNumber": 1, "seriesId": 7}, bad])
+    )
+    with pytest.raises(PartialDeleteError) as e:
+        await SonarrClient(http, SONARR, "K").delete_season(7, 1)
+    assert e.value.actions == ["Sonarr: unmonitored season 1"]
+    assert "not scoped" in e.value.message
+    assert not bulk.called
+
+
+@respx.mock
+async def test_sonarr_foreign_file_aborts_series_delete(http):
+    _, _, files, bulk, excl = mock_sonarr()
+    files.mock(
+        return_value=httpx.Response(
+            200,
+            json=[{"id": 1, "seasonNumber": 1, "seriesId": 7}, {"id": 2, "seasonNumber": 1, "seriesId": 9}],
+        )
+    )
+    with pytest.raises(PartialDeleteError) as e:
+        await SonarrClient(http, SONARR, "K").delete_series(7, add_exclusion=True)
+    assert e.value.actions == ["Sonarr: unmonitored series"]
+    assert not bulk.called and not excl.called
+
+
+@respx.mock
+async def test_sonarr_seasons_with_files_rejects_foreign_file(http):
+    _, _, files, _, _ = mock_sonarr()
+    files.mock(return_value=httpx.Response(200, json=[{"id": 1, "seasonNumber": 1, "seriesId": 8}]))
+    with pytest.raises(UpstreamError):
+        await SonarrClient(http, SONARR, "K").seasons_with_files(7)
+
+
+@respx.mock
+async def test_redirect_is_upstream_error(http):
+    respx.get(RADARR + "/api/v3/system/status").mock(
+        return_value=httpx.Response(302, headers={"Location": "/login"})
+    )
+    with pytest.raises(UpstreamError) as e:
+        await RadarrClient(http, RADARR, "K").test()
+    assert e.value.status == 302
 
 
 @respx.mock

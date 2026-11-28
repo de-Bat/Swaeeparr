@@ -1,10 +1,12 @@
 import asyncio
+import math
 import time
 
 import httpx
 
 RETRY_DELAYS = (1.0, 2.0, 4.0)
 _RETRY_STATUSES = {429, 500, 502, 503, 504}
+MAX_RETRY_AFTER = 60.0
 
 
 class UpstreamError(Exception):
@@ -42,9 +44,12 @@ def _retry_after(resp: httpx.Response) -> float | None:
     if raw is None:
         return None
     try:
-        return max(0.0, float(raw))
+        value = float(raw)
     except ValueError:
         return None
+    if not math.isfinite(value) or value < 0:
+        return None  # caller falls back to the default backoff
+    return min(value, MAX_RETRY_AFTER)
 
 
 async def request_with_backoff(
