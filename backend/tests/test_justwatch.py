@@ -93,6 +93,26 @@ async def test_find_title_year_fallback_rejects_multiple_hits(jw):
     assert await jw.find("movie", title="Dune", year=2021) is None
 
 
+def _null_id_search(original_title):
+    return {"data": {"popularTitles": {"edges": [{"node": {
+        "id": "tm1", "objectType": "MOVIE", "objectId": 1,
+        "content": {"title": "סרט", "originalTitle": original_title,
+                    "originalReleaseYear": 2010, "externalIds": {"imdbId": None, "tmdbId": None}}}}]}}}
+
+
+@respx.mock
+async def test_find_title_year_fallback_rejects_null_ids_title_mismatch(jw):
+    mock_gql(_null_id_search("Something Else Entirely"))
+    assert await jw.find("movie", tmdb_id=5, imdb_id="tt5", title="Inception", year=2010) is None
+
+
+@respx.mock
+async def test_find_title_year_fallback_accepts_original_title_match(jw):
+    mock_gql(_null_id_search("Inception"))
+    t = await jw.find("movie", tmdb_id=5, imdb_id="tt5", title="inception!", year=2010)
+    assert t is not None and t.jw_id == "tm1"
+
+
 @respx.mock
 async def test_find_rejects_year_match_with_conflicting_tmdb_id(jw):
     mock_gql(load("justwatch_search_dune.json"))

@@ -58,7 +58,7 @@ SEARCH_QUERY = """query($country: Country!, $language: Language!, $filter: Title
   popularTitles(country: $country, filter: $filter, first: $first) {
     edges { node { id objectType objectId
       content(country: $country, language: $language) {
-        title originalReleaseYear externalIds { imdbId tmdbId } } } } } }"""
+        title originalTitle originalReleaseYear externalIds { imdbId tmdbId } } } } } }"""
 
 _OFFER_FIELDS = """offers(country: $country, platform: WEB) {
   monetizationType presentationType standardWebURL subtitleLanguages videoTechnology
@@ -97,6 +97,10 @@ class JWTitle:
 
 def _norm_lang(tag: str) -> str:
     return re.split(r"[-_]", tag.strip().lower())[0]
+
+
+def _norm_title(t: str | None) -> str:
+    return re.sub(r"[\W_]+", "", (t or "").casefold())
 
 
 def _to_int(v: Any) -> int | None:
@@ -174,6 +178,7 @@ class JustWatchClient:
             },
         )
         cands: list[JWTitle] = []
+        original: dict[str, str | None] = {}
         for edge in data["popularTitles"]["edges"]:
             node = edge["node"]
             content = node["content"]
@@ -182,6 +187,7 @@ class JustWatchClient:
             cands.append(
                 JWTitle(node["id"], kind, content["title"], y, _to_int(ext.get("tmdbId")), ext.get("imdbId"))
             )
+            original[node["id"]] = content.get("originalTitle")
         if tmdb_id is not None:
             for c in cands:
                 if c.tmdb_id == tmdb_id:
@@ -190,7 +196,8 @@ class JustWatchClient:
             for c in cands:
                 if c.imdb_id == imdb_id:
                     return c
-        # Fallback: unique candidate with the same year and no conflicting external id.
+        # Fallback (never a guess): unique same-year candidate, no conflicting external id, and its
+        # original title must equal the caller's title (JW titles are Hebrew, originalTitle is not).
         if year is None:
             return None
         hits = [
@@ -200,7 +207,9 @@ class JustWatchClient:
             and not (tmdb_id is not None and c.tmdb_id is not None and c.tmdb_id != tmdb_id)
             and not (imdb_id is not None and c.imdb_id is not None and c.imdb_id != imdb_id)
         ]
-        return hits[0] if len(hits) == 1 else None
+        if len(hits) != 1:
+            return None
+        return hits[0] if _norm_title(original[hits[0].jw_id]) == _norm_title(title) else None
 
     def _service_map(self) -> dict[int, str]:
         with self._session_factory() as s:
