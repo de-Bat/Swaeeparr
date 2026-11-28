@@ -45,6 +45,7 @@
 }
 
 .field input {
+  /* touch target >= 44px (global constraint) */
   min-height: 44px;
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -60,6 +61,7 @@
 
 .submit {
   width: 100%;
+  /* touch target >= 44px (global constraint) */
   min-height: 44px;
   margin-top: 4px;
   border: 0;

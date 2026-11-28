@@ -12,6 +12,7 @@
   align-items: center;
   gap: 10px;
   width: 100%;
+  /* touch target >= 44px (global constraint) */
   min-height: 44px;
   padding: 0 16px;
   border: 0;
@@ -51,7 +52,8 @@
 
 .child {
   padding-left: 52px;
-  min-height: 40px;
+  /* touch target >= 44px (global constraint) */
+  min-height: 44px;
   font-size: 13px;
 }
 

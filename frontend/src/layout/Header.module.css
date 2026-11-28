@@ -62,6 +62,7 @@
 }
 
 .iconButton {
+  /* touch target >= 44px (global constraint) */
   min-width: 44px;
   min-height: 44px;
   border: 0;
@@ -75,7 +76,15 @@
   color: var(--accent);
 }
 
+/* Touch targets >= 44px on mobile (global constraint); desktop stays compact like the arr apps. */
 @media (max-width: 768px) {
+  .search input {
+    min-height: 44px;
+  }
+  .iconButton {
+    min-width: 44px;
+    min-height: 44px;
+  }
   .logo {
     min-width: 0;
   }
