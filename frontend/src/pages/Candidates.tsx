@@ -1,6 +1,6 @@
 import { faBorderAll, faTableList } from "@fortawesome/free-solid-svg-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiGet, apiSend } from "../api";
 import { CardView, TableView, type Item } from "../candidates/views";
 import { unitLabel, type CandidateUnit, type DeleteOutcome, type SeriesGroup } from "../candidates/types";
@@ -9,6 +9,7 @@ import SelectionBar from "../components/SelectionBar";
 import ToastList, { useToasts } from "../components/Toasts";
 import { formatGB } from "../format";
 import { useIsMobile } from "../hooks/useIsMobile";
+import { effectiveSelection } from "../hooks/effectiveSelection";
 import { useSelection } from "../hooks/useSelection";
 import PageToolbar from "../layout/PageToolbar";
 import styles from "../candidates/Candidates.module.css";
@@ -85,28 +86,36 @@ export default function Candidates() {
     onError: (e: Error) => push("error", `Never suggest failed: ${e.message}`),
   });
 
-  const selectedUnits = allUnits.filter((u) => selection.selected.has(u.unitId));
-  const bytes = selection.totalBytes(allUnits);
+  const movies = useMemo(() => (flat.data ?? []).filter((u) => u.kind === "movie"), [flat.data]);
+  const groups = grouped.data;
+  // One result drives the bar, the dialog and the request body.
+  const effective = useMemo(
+    () => effectiveSelection(selection.selected, wholeSeries, movies, groups ?? []),
+    [selection.selected, wholeSeries, movies, groups],
+  );
+  const dialogItems: DialogItem[] = effective.items.map((i) => ({
+    key: i.key,
+    label: i.label,
+    bytes: i.sizeBytes,
+  }));
 
-  const dialogItems: DialogItem[] = [
-    ...[...wholeSeries].flatMap((id) => {
-      const g = groupById.get(id);
-      return g ? [{ key: `s${id}`, label: `${g.title} (whole series)`, bytes: g.sizeBytes }] : [];
-    }),
-    ...selectedUnits
-      .filter((u) => !wholeSeries.has(u.titleId))
-      .map((u) => ({
-        key: `u${u.unitId}`,
-        label: u.year != null && u.season == null ? `${u.title} (${u.year})` : unitLabel(u),
-        bytes: u.sizeBytes,
-      })),
-  ];
+  // When fresh data drops or changes a selected row, forget it.
+  const dataReady = flat.data !== undefined && groups !== undefined;
+  useEffect(() => {
+    if (!dataReady) return;
+    const removable = new Set(allUnits.filter((u) => u.verdict === "remove").map((u) => u.unitId));
+    const stale = [...selection.selected].filter((id) => !removable.has(id));
+    if (stale.length > 0) selection.setMany(stale, false);
+    const keep = new Set(effective.wholeSeries);
+    if ([...wholeSeries].some((id) => !keep.has(id))) setWholeSeries(keep);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataReady, allUnits, effective.wholeSeries]);
 
   const deleteMut = useMutation({
     mutationFn: (addExclusion: boolean) =>
       apiSend<DeleteOutcome[]>("POST", "/delete", {
-        unitIds: selectedUnits.filter((u) => !wholeSeries.has(u.titleId)).map((u) => u.unitId),
-        wholeSeries: [...wholeSeries],
+        unitIds: effective.unitIds,
+        wholeSeries: effective.wholeSeries,
         addExclusion,
       }),
     onSuccess: (outcomes) => {
@@ -146,7 +155,7 @@ export default function Candidates() {
   };
   const onToggleWhole = (group: SeriesGroup, on: boolean) => {
     selection.setMany(
-      group.units.map((u) => u.unitId),
+      group.units.filter((u) => u.verdict === "remove").map((u) => u.unitId),
       on,
     );
     setWholeSeries((prev) => {
@@ -216,8 +225,8 @@ export default function Candidates() {
           ))}
       </div>
       <SelectionBar
-        count={selection.selected.size}
-        bytes={bytes}
+        count={effective.count}
+        bytes={effective.totalBytes}
         sticky={mobile}
         onDelete={() => setDialogOpen(true)}
       />

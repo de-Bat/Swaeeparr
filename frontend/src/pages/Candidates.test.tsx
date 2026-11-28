@@ -194,13 +194,33 @@ describe("Candidates page", () => {
     expect(screen.getByLabelText("Select Show season 1")).toBeInTheDocument();
     expect(screen.getAllByLabelText("Delete whole series")).toHaveLength(1);
     await userEvent.click(screen.getByLabelText("Delete whole series"));
-    expect(screen.getByText("2 selected · 2.0 GB")).toBeInTheDocument();
+    expect(screen.getByText("1 selected · 2.0 GB")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await screen.findByText(/Deleted Show/);
     const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/delete"));
     expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ unitIds: [], wholeSeries: [20] });
+  });
+
+  it("refetch flipping a selected unit to likely_remove drops it from the delete body", async () => {
+    const state: State = { movies: [A, C], groups: [], deleteResult: [] };
+    const fetchMock = mockApi(state);
+    renderPage();
+    await userEvent.click(await screen.findByLabelText("Select Alpha"));
+    await userEvent.click(screen.getByLabelText("Select Charlie"));
+    expect(screen.getByText("2 selected · 5.2 GB")).toBeInTheDocument();
+    // Alpha flips to likely_remove server-side; changing the sort refetches.
+    state.movies = [{ ...A, verdict: "likely_remove" } as typeof A, C];
+    await userEvent.selectOptions(screen.getByLabelText("Sort"), "title");
+    await waitFor(() => expect(screen.getByText("1 selected · 1.0 GB")).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText(/Alpha/)).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith("/delete"))).toBe(true));
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/delete"));
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ unitIds: [3], wholeSeries: [] });
   });
 
   it("mobile renders cards and sticky bar", async () => {
