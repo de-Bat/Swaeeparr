@@ -333,3 +333,33 @@ async def test_whole_series_skips_when_sonarr_has_unevaluated_season(sf):
     (o,) = await run(sf, mk(FakeJW([nf(seasons={1, 2})]), sonarr=sonarr), series=[tid])
     assert o.status == "skipped" and o.message == "season 3 not evaluated"
     assert sonarr.series == [] and len(unit_ids(sf)) == 2
+
+
+async def test_recheck_non_upstream_error_skips_item_and_batch_continues(sf):
+    t1, u1 = add_movie(sf, tmdb=100, radarr_id=11)
+    t2, u2 = add_movie(sf, tmdb=101, radarr_id=12)
+
+    class FlakyJW(FakeJW):
+        async def find(self, kind, *, tmdb_id=None, imdb_id=None, title, year):
+            if tmdb_id == 100:
+                raise ValueError("bad payload")
+            return await super().find(kind, tmdb_id=tmdb_id, imdb_id=imdb_id, title=title, year=year)
+
+    radarr = FakeRadarr()
+    outs = await run(sf, mk(FlakyJW(), radarr=radarr), [u1, u2])
+    assert [o.status for o in outs] == ["skipped", "deleted"]
+    assert outs[0].message == "could not re-check: ValueError: bad payload"
+    assert radarr.calls == [(12, False)] and unit_ids(sf) == [u1]
+
+
+async def test_whole_series_non_upstream_error_in_seasons_with_files_skips(sf):
+    tid, ids = add_series(sf)
+
+    class BrokenSonarr(FakeSonarr):
+        async def seasons_with_files(self, series_id):
+            raise KeyError("seasonNumber")
+
+    sonarr = BrokenSonarr()
+    (o,) = await run(sf, mk(FakeJW([nf(seasons={1, 2})]), sonarr=sonarr), series=[tid])
+    assert o.status == "skipped" and o.message.startswith("could not re-check: KeyError")
+    assert sonarr.series == [] and len(unit_ids(sf)) == 2

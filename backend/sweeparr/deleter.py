@@ -18,6 +18,10 @@ from sweeparr.models import History, Title, Unit
 log = logging.getLogger(__name__)
 
 
+def _describe(exc: Exception) -> str:
+    return str(exc) if isinstance(exc, UpstreamError) else f"{type(exc).__name__}: {exc}"
+
+
 @dataclass
 class DeleteRequest:
     unit_ids: list[int]
@@ -57,8 +61,8 @@ class _Batch:
         if t.id not in self.recheck_cache:
             try:
                 self.recheck_cache[t.id] = await self._fetch(t)
-            except UpstreamError as exc:
-                self.recheck_cache[t.id] = f"could not re-check: {exc}"
+            except Exception as exc:  # read-only step: any failure skips this item, never the batch
+                self.recheck_cache[t.id] = f"could not re-check: {_describe(exc)}"
         return self.recheck_cache[t.id]
 
     def evaluate(self, t: Title, u: Unit, offers: list[Offer]) -> Evaluation:
@@ -224,8 +228,8 @@ class _Batch:
             return skip(offers)
         try:
             with_files = await self.clients.sonarr.seasons_with_files(t.sonarr_id)
-        except UpstreamError as exc:
-            return skip(f"could not re-check: {exc}")
+        except Exception as exc:  # read-only step: skip this series, never abort the batch
+            return skip(f"could not re-check: {_describe(exc)}")
         evaluated = {u.season for u in units}
         for n in sorted(with_files):
             if n not in evaluated:
