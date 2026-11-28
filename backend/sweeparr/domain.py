@@ -70,3 +70,53 @@ class Evaluation:
     offer: Offer | None
     checks: list[Check]
     reason: str
+
+
+def offer_to_json(o: Offer) -> dict:
+    return {
+        "service_id": o.service_id,
+        "monetization": o.monetization,
+        "presentation": None if o.presentation is None else int(o.presentation),
+        "hdr": o.hdr,
+        "subtitle_langs": None if o.subtitle_langs is None else list(o.subtitle_langs),
+        "url": o.url,
+        "seasons": None if o.seasons is None else sorted(o.seasons),
+    }
+
+
+def offer_from_json(d: dict) -> Offer:
+    return Offer(
+        service_id=d["service_id"],
+        monetization=d["monetization"],
+        presentation=None if d["presentation"] is None else Res(d["presentation"]),
+        hdr=d["hdr"],
+        subtitle_langs=None if d["subtitle_langs"] is None else list(d["subtitle_langs"]),
+        url=d["url"],
+        seasons=None if d["seasons"] is None else set(d["seasons"]),
+    )
+
+
+def local_to_json(m: LocalMedia) -> dict:
+    return {
+        "res": int(m.res),
+        "hdr": m.hdr,
+        "size_bytes": m.size_bytes,
+        "local_hebrew_subs": m.local_hebrew_subs,
+    }
+
+
+def local_from_json(d: dict) -> LocalMedia:
+    return LocalMedia(
+        res=Res(d["res"]),
+        hdr=d["hdr"],
+        size_bytes=d["size_bytes"],
+        local_hebrew_subs=d["local_hebrew_subs"],
+    )
+
+
+def check_to_json(c: Check) -> dict:
+    return {"name": c.name, "confidence": c.confidence.value, "reason": c.reason}
+
+
+def check_from_json(d: dict) -> Check:
+    return Check(d["name"], Confidence(d["confidence"]), d["reason"])

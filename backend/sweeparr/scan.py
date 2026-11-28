@@ -1,0 +1,209 @@
+"""Library scan: Jellyfin -> JustWatch/TMDB -> rule engine -> SQLite."""
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select
+
+from sweeparr.clients.jellyfin import JellyfinClient, JfTitle
+from sweeparr.clients.justwatch import JustWatchClient, map_providers_to_slugs
+from sweeparr.domain import (
+    Confidence,
+    Evaluation,
+    LocalMedia,
+    Offer,
+    ServiceSettings,
+    check_to_json,
+    local_to_json,
+    offer_to_json,
+)
+from sweeparr.http import UpstreamError
+from sweeparr.models import Service, Title, Unit
+from sweeparr.rules import evaluate
+from sweeparr.settings_store import SettingsStore
+
+log = logging.getLogger(__name__)
+
+_scan_lock = asyncio.Lock()
+
+
+@dataclass
+class Clients:
+    jellyfin: JellyfinClient
+    justwatch: JustWatchClient
+    radarr: Any = None
+    sonarr: Any = None
+    tmdb: Any = None
+    bazarr: Any = None
+    jellyseerr: Any = None
+
+
+@dataclass
+class ScanResult:
+    titles: int = 0
+    units: int = 0
+    refreshed: int = 0
+    failed: int = 0
+    error: str | None = None
+
+
+def _now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+async def _resolve_providers(session, clients: Clients) -> None:
+    rows = session.scalars(select(Service)).all()
+    if any(r.jw_provider_id is None for r in rows):
+        mapping = map_providers_to_slugs(await clients.justwatch.providers())
+        for r in rows:
+            if r.jw_provider_id is None and r.provider_id in mapping:
+                r.jw_provider_id = mapping[r.provider_id]
+    if clients.tmdb is not None and any(r.tmdb_provider_id is None for r in rows):
+        mapping = map_providers_to_slugs(await clients.tmdb.providers())
+        for r in rows:
+            if r.tmdb_provider_id is None and r.provider_id in mapping:
+                r.tmdb_provider_id = mapping[r.provider_id]
+    session.commit()
+
+
+def _assumed(ev: Evaluation) -> list[str]:
+    return sorted(c.name for c in ev.checks if c.confidence == Confidence.ASSUMED)
+
+
+def _evaluate_unit(
+    unit: Unit,
+    local: LocalMedia,
+    offers: list[Offer],
+    services: dict[str, ServiceSettings],
+    *,
+    season: int | None,
+    managed: bool,
+) -> Evaluation:
+    kw: dict[str, Any] = {"season": season, "managed": managed, "never_suggest": unit.never_suggest}
+    ev = evaluate(local, offers, services, user_confirmed=False, **kw)
+    if unit.user_confirmed:
+        if _assumed(ev) != sorted(unit.confirmed_assumed_json or []):
+            unit.user_confirmed = False  # confirmation must not outlive its basis
+            unit.confirmed_assumed_json = None
+        else:
+            ev = evaluate(local, offers, services, user_confirmed=True, **kw)
+    return ev
+
+
+async def _fetch_offers(clients: Clients, t: JfTitle) -> list[Offer]:
+    jw = await clients.justwatch.find(
+        t.kind,
+        tmdb_id=t.tmdb_id,
+        imdb_id=t.imdb_id,
+        title=t.original_title or t.name,
+        year=t.year,
+    )
+    if jw is not None:
+        return await clients.justwatch.offers(jw)
+    if clients.tmdb is not None and t.tmdb_id is not None:
+        return await clients.tmdb.offers(t.kind, t.tmdb_id)
+    return []
+
+
+async def _run(session, clients: Clients) -> ScanResult:
+    result = ScanResult()
+    try:
+        await _resolve_providers(session, clients)
+        library = await clients.jellyfin.library()
+        movie_map = await clients.radarr.movies_by_tmdb() if clients.radarr is not None else {}
+        series_map = await clients.sonarr.series_by_tvdb() if clients.sonarr is not None else {}
+    except UpstreamError as exc:
+        result.error = str(exc)
+        return result
+
+    services = {s.provider_id: s for s in SettingsStore(session).services()}
+    result.titles = len(library)
+
+    existing = {t.jellyfin_id: t for t in session.scalars(select(Title)).all()}
+    present = {t.jellyfin_id for t in library}
+    for jid, row in existing.items():
+        if jid not in present:  # no FK enforcement: delete units explicitly, then the title
+            for u in session.scalars(select(Unit).where(Unit.title_id == row.id)).all():
+                session.delete(u)
+            session.delete(row)
+    session.commit()
+
+    rows: dict[str, Title] = {}
+    for t in library:
+        row = existing.get(t.jellyfin_id)
+        if row is None:
+            row = Title(kind=t.kind, jellyfin_id=t.jellyfin_id, name=t.name)
+            session.add(row)
+        row.kind, row.name, row.year = t.kind, t.name, t.year
+        row.tmdb_id, row.tvdb_id, row.imdb_id = t.tmdb_id, t.tvdb_id, t.imdb_id
+        row.poster_url, row.ended = t.poster_url, t.ended
+        if t.kind == "movie":
+            row.radarr_id = movie_map.get(t.tmdb_id) if t.tmdb_id is not None else None
+            row.sonarr_id = None
+        else:
+            row.sonarr_id = series_map.get(t.tvdb_id) if t.tvdb_id is not None else None
+            row.radarr_id = None
+        rows[t.jellyfin_id] = row
+    session.commit()
+
+    for t in library:
+        row = rows[t.jellyfin_id]
+        try:
+            offers = await _fetch_offers(clients, t)
+        except UpstreamError as exc:
+            log.warning("scan: %s failed: %s", t.name, exc)
+            result.failed += 1
+            if result.failed * 2 >= len(library):
+                result.error = f"too many upstream failures ({result.failed}/{len(library)})"
+                return result
+            continue
+
+        arr_id = row.radarr_id if t.kind == "movie" else row.sonarr_id
+        managed = arr_id is not None
+        bazarr_subs: bool | None = None
+        bazarr_done = False
+        offers_json = [offer_to_json(o) for o in offers]
+        units = {u.season: u for u in session.scalars(select(Unit).where(Unit.title_id == row.id))}
+        seen: set[int | None] = set()
+        for season, local in t.units:
+            if (
+                clients.bazarr is not None
+                and local.local_hebrew_subs is not True
+                and arr_id is not None
+            ):
+                if not bazarr_done:
+                    bazarr_subs = await clients.bazarr.has_subs(t.kind, arr_id)
+                    bazarr_done = True
+                if bazarr_subs is not None:
+                    local.local_hebrew_subs = bazarr_subs  # display only
+            seen.add(season)
+            unit = units.get(season)
+            if unit is None:
+                unit = Unit(title_id=row.id, season=season)
+                session.add(unit)
+            ev = _evaluate_unit(unit, local, offers, services, season=season, managed=managed)
+            unit.size_bytes = local.size_bytes
+            unit.local_json = local_to_json(local)
+            unit.offers_json = offers_json
+            unit.verdict = ev.verdict.value
+            unit.checks_json = [check_to_json(c) for c in ev.checks]
+            unit.reason = ev.reason
+            unit.evaluated_at = _now()
+            result.units += 1
+        for season, unit in units.items():
+            if season not in seen:
+                session.delete(unit)
+        session.commit()
+        result.refreshed += 1
+    return result
+
+
+async def run_scan(session_factory, clients: Clients) -> ScanResult:
+    if _scan_lock.locked():
+        return ScanResult(error="scan already running")
+    async with _scan_lock:
+        with session_factory() as session:
+            return await _run(session, clients)
