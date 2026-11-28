@@ -1,0 +1,62 @@
+.input {
+  min-height: 36px;
+  padding: 0 8px;
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.pager button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.warn {
+  color: var(--warn, #e0a030);
+}
+
+.ok {
+  color: var(--accent);
+}
+
+.fail {
+  color: #e05050;
+}
+
+.spinner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+}
+
+.statusList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.statusList li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+}
+
+.connName {
+  min-width: 110px;
+  font-weight: 500;
+}
+
+.scroll {
+  overflow-x: auto;
+}
