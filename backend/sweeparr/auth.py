@@ -56,6 +56,29 @@ def is_local(host: str | None) -> bool:
     return any(ip in net for net in _LOCAL_NETS)
 
 
+def host_name(header: str | None) -> str:
+    """Lowercased hostname from a Host header (port and IPv6 brackets stripped)."""
+    h = (header or "").strip().lower()
+    if h.startswith("["):
+        return h[1:].split("]", 1)[0]
+    return h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+
+
+def host_allowed(request: Request, store: SettingsStore) -> bool:
+    """DNS-rebinding guard for credential-less access: IP literal, localhost or allow-listed."""
+    name = host_name(request.headers.get("host"))
+    if not name:
+        return False
+    allowed = {str(h).strip().lower() for h in store.get("auth.allowed_hosts") or []}
+    if name == "localhost" or name in allowed:
+        return True
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return True
+
+
 def _signer(store: SettingsStore) -> TimestampSigner:
     return TimestampSigner(store.get("auth.secret"))
 
@@ -76,15 +99,8 @@ CSRF_HEADER = "X-Sweeparr-Request"
 _PROXY_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP", "X-Forwarded-Host")
 
 
-def authenticated_by(request: Request, db: Session) -> str | None:
-    """How the request is authenticated: 'apikey', 'session', 'none', 'bypass', or None."""
-    store = SettingsStore(db)
-    key = store.get("auth.api_key")
-    supplied = request.headers.get("X-Api-Key") or request.query_params.get("apikey")
-    if supplied and key and secrets.compare_digest(supplied, key):
-        return "apikey"
-    if _session_user(request, store, db):
-        return "session"
+def _credentialless(request: Request, store: SettingsStore) -> str | None:
+    """'none' / 'bypass' when the request would be admitted without any credential."""
     if store.get("auth.method") == "none":
         return "none"
     if store.get("auth.local_bypass") is True:
@@ -94,6 +110,21 @@ def authenticated_by(request: Request, db: Session) -> str | None:
         if is_local(request.client.host if request.client else None):
             return "bypass"
     return None
+
+
+def authenticated_by(request: Request, db: Session) -> str | None:
+    """How the request is authenticated: 'apikey', 'session', 'none', 'bypass', or None."""
+    store = SettingsStore(db)
+    key = store.get("auth.api_key")
+    supplied = request.headers.get("X-Api-Key") or request.query_params.get("apikey")
+    if supplied and key and secrets.compare_digest(supplied, key):
+        return "apikey"
+    if _session_user(request, store, db):
+        return "session"
+    how = _credentialless(request, store)
+    if how is not None and not host_allowed(request, store):
+        return None
+    return how
 
 
 def is_authenticated(request: Request, db: Session) -> bool:
@@ -109,6 +140,8 @@ def require_csrf_header(request: Request) -> None:
 async def require_auth(request: Request, db: Session = Depends(get_db)) -> None:
     how = authenticated_by(request, db)
     if how is None:
+        if _credentialless(request, SettingsStore(db)) is not None:
+            raise HTTPException(401, "host not allowed")
         raise HTTPException(401, "Unauthorized")
     if how != "apikey":
         require_csrf_header(request)

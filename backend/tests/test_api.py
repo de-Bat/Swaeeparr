@@ -173,13 +173,16 @@ def test_general_settings_and_hook(authed, app):
         "addExclusion": False,
         "authMethod": "forms",
         "localBypass": False,
+        "allowedHosts": [],
     }
     seen = []
     app.state.on_general_saved = seen.append
     got["scanTime"] = "04:30"
     got["localBypass"] = True
+    got["allowedHosts"] = [" Sweeparr.LAN ", "", "nas.local"]
     assert authed.put(f"{API}/settings/general", json=got).status_code == 200
     assert authed.get(f"{API}/settings/general").json()["scanTime"] == "04:30"
+    assert authed.get(f"{API}/settings/general").json()["allowedHosts"] == ["sweeparr.lan", "nas.local"]
     assert len(seen) == 1 and seen[0].scan_time == "04:30"
     got["scanTime"] = "25:99"
     assert authed.put(f"{API}/settings/general", json=got).status_code == 422

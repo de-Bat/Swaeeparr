@@ -23,19 +23,58 @@ def test_api_key_header_and_query_accepted(client):
 
 
 def test_local_bypass_allows_192_168(app):
-    with TestClient(app, client=("192.168.1.5", 5000)) as c:
+    with TestClient(app, base_url="http://192.168.1.5:7979", client=("192.168.1.5", 5000)) as c:
         assert c.get(f"{API}/candidates").status_code == 401  # bypass defaults off
         with get_session() as s:
             SettingsStore(s).put("auth.local_bypass", True)
         assert c.get(f"{API}/candidates").status_code == 200
-    with TestClient(app, client=("8.8.8.8", 5000)) as c:
+    with TestClient(app, base_url="http://192.168.1.5:7979", client=("8.8.8.8", 5000)) as c:
         assert c.get(f"{API}/candidates").status_code == 401
 
 
-def test_method_none_allows_everyone(client):
-    with get_session() as s:
-        SettingsStore(s).put("auth.method", "none")
-    assert client.get(f"{API}/candidates").status_code == 200
+def test_method_none_allows_everyone(app):
+    with TestClient(app, base_url="http://localhost:7979") as c:
+        with get_session() as s:
+            SettingsStore(s).put("auth.method", "none")
+        assert c.get(f"{API}/candidates").status_code == 200
+
+
+def test_method_none_rejects_foreign_host_header(app):
+    with TestClient(app, base_url="http://evil.example") as c:
+        with get_session() as s:
+            SettingsStore(s).put("auth.method", "none")
+        r = c.get(f"{API}/candidates")
+        assert r.status_code == 401 and r.json()["detail"] == "host not allowed"
+
+
+def test_local_bypass_rejects_foreign_host_header(app):
+    with TestClient(app, base_url="http://evil.example", client=("192.168.1.5", 5000)) as c:
+        with get_session() as s:
+            SettingsStore(s).put("auth.local_bypass", True)
+        r = c.get(f"{API}/candidates")
+        assert r.status_code == 401 and r.json()["detail"] == "host not allowed"
+    with TestClient(app, base_url="http://192.168.1.5:7979", client=("192.168.1.5", 5000)) as c:
+        assert c.get(f"{API}/candidates").status_code == 200
+    with TestClient(app, base_url="http://[::1]:7979", client=("127.0.0.1", 5000)) as c:
+        assert c.get(f"{API}/candidates").status_code == 200
+
+
+def test_allowed_hosts_setting_admits_named_host(app):
+    with TestClient(app, base_url="http://sweeparr.lan:7979", client=("192.168.1.5", 5000)) as c:
+        with get_session() as s:
+            SettingsStore(s).put("auth.local_bypass", True)
+        assert c.get(f"{API}/candidates").status_code == 401
+        with get_session() as s:
+            SettingsStore(s).put("auth.allowed_hosts", ["Sweeparr.LAN"])
+        assert c.get(f"{API}/candidates").status_code == 200
+
+
+def test_host_check_does_not_affect_api_key_or_session(app):
+    with TestClient(app, base_url="http://evil.example") as c:
+        with get_session() as s:
+            SettingsStore(s).put("auth.method", "none")
+            key = SettingsStore(s).get("auth.api_key")
+        assert c.get(f"{API}/candidates", headers={"X-Api-Key": key}).status_code == 200
 
 
 def test_setup_then_login(client):
@@ -67,7 +106,7 @@ HDR = {"X-Sweeparr-Request": "1"}
     "header", ["X-Forwarded-For", "Forwarded", "X-Real-IP", "X-Forwarded-Host"]
 )
 def test_local_bypass_ignored_when_forwarded_headers_present(app, header):
-    with TestClient(app, client=("192.168.1.5", 5000)) as c:
+    with TestClient(app, base_url="http://192.168.1.5:7979", client=("192.168.1.5", 5000)) as c:
         with get_session() as s:
             SettingsStore(s).put("auth.local_bypass", True)
         assert c.get(f"{API}/candidates").status_code == 200
@@ -87,7 +126,7 @@ def test_cookie_post_without_custom_header_is_403(authed):
 
 def test_bypass_post_without_custom_header_is_403(app, seed):
     uid = seed("Maybe", subs=None, service="prime_video")
-    with TestClient(app, client=("192.168.1.5", 5000)) as c:
+    with TestClient(app, base_url="http://192.168.1.5:7979", client=("192.168.1.5", 5000)) as c:
         with get_session() as s:
             SettingsStore(s).put("auth.local_bypass", True)
         assert c.post(f"{API}/units/{uid}/confirm").status_code == 403

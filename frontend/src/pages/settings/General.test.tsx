@@ -11,6 +11,7 @@ const general = {
   addExclusion: false,
   authMethod: "forms",
   localBypass: false,
+  allowedHosts: [],
 };
 const WARNING = "Anyone who can reach Sweeparr can delete files.";
 
@@ -81,6 +82,22 @@ describe("General settings", () => {
     expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText("Authentication"), "none");
     expect(screen.getByText(WARNING)).toBeInTheDocument();
+  });
+
+  it("allowed hosts: comma-separated text saved as a list", async () => {
+    const fn = server();
+    wrap(<General />);
+    await loaded();
+    expect(
+      screen.getByText("Hostnames allowed when login is off or local addresses skip login"),
+    ).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Allowed hosts"), "sweeparr.lan, nas.local ,");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls(fn, "PUT", "/settings/general")).toHaveLength(1));
+    expect(JSON.parse(String(calls(fn, "PUT", "/settings/general")[0][1]?.body)).allowedHosts).toEqual([
+      "sweeparr.lan",
+      "nas.local",
+    ]);
   });
 
   it("api key masked, show, copy, regenerate with confirm", async () => {

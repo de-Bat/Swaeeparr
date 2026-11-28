@@ -18,6 +18,12 @@ class GeneralSettings(CamelModel):
     add_exclusion: bool = False
     auth_method: Literal["forms", "none"] = "forms"
     local_bypass: bool = False
+    allowed_hosts: list[str] = []
+
+    @field_validator("allowed_hosts")
+    @classmethod
+    def _hosts(cls, v: list[str]) -> list[str]:
+        return list(dict.fromkeys(h.strip().lower() for h in v if h.strip()))
 
     @field_validator("scan_time")
     @classmethod
@@ -48,6 +54,7 @@ _KEYS = {
     "add_exclusion": "general.add_exclusion",
     "auth_method": "auth.method",
     "local_bypass": "auth.local_bypass",
+    "allowed_hosts": "auth.allowed_hosts",
 }
 
 

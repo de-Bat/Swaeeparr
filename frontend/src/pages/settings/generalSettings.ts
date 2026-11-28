@@ -8,6 +8,7 @@ export interface GeneralSettings {
   addExclusion: boolean;
   authMethod: "forms" | "none";
   localBypass: boolean;
+  allowedHosts: string[];
 }
 
 const KEY = ["settings", "general"];

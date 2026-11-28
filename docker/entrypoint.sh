@@ -15,7 +15,7 @@ fi
 USER_NAME="$(getent passwd "$PUID" | cut -d: -f1)"
 
 mkdir -p /config
-chown "$PUID:$PGID" /config
+chown "$PUID:$PGID" /config || echo "warning: could not chown /config"
 # fix ownership of existing files without walking a huge tree needlessly
 find /config -xdev \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown "$PUID:$PGID" {} + 2>/dev/null || true
 

@@ -11,6 +11,7 @@ const general = {
   addExclusion: false,
   authMethod: "forms",
   localBypass: false,
+  allowedHosts: [],
 };
 
 function server(putResponse?: Response) {

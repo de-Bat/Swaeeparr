@@ -8,7 +8,9 @@ import { type GeneralSettings, useGeneralQuery, useSaveGeneral } from "./general
 import SaveToolbar from "./SaveToolbar";
 import { useDraft } from "./useDraft";
 
-type Form = Pick<GeneralSettings, "scanTime" | "authMethod" | "localBypass">;
+type Form = Pick<GeneralSettings, "scanTime" | "authMethod" | "localBypass"> & {
+  allowedHosts: string; // comma-separated text; split on save
+};
 
 const PORT = "7979";
 const MASK = "********";
@@ -100,6 +102,7 @@ export default function General() {
         scanTime: general.data.scanTime,
         authMethod: general.data.authMethod,
         localBypass: general.data.localBypass,
+        allowedHosts: general.data.allowedHosts.join(", "),
       },
     [general.data],
   );
@@ -108,7 +111,13 @@ export default function General() {
 
   const scanOk = !value || SCAN_RE.test(value.scanTime);
   const onSave = () => {
-    if (value && general.data) save.mutate({ ...general.data, ...value });
+    if (value && general.data) {
+      const allowedHosts = value.allowedHosts
+        .split(",")
+        .map((h) => h.trim())
+        .filter(Boolean);
+      save.mutate({ ...general.data, ...value, allowedHosts });
+    }
   };
 
   return (
@@ -162,6 +171,18 @@ export default function General() {
                   {WARNING}
                 </p>
               )}
+              <label className={styles.field}>
+                <span>Allowed hosts</span>
+                <input
+                  type="text"
+                  value={value.allowedHosts}
+                  placeholder="sweeparr.lan, nas.local"
+                  onChange={(e) => patch({ allowedHosts: e.target.value })}
+                />
+              </label>
+              <p className={styles.hint}>
+                Hostnames allowed when login is off or local addresses skip login
+              </p>
               <ApiKeyField />
             </fieldset>
             <fieldset className={styles.card} aria-label="Appearance">
