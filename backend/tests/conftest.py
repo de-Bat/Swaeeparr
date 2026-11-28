@@ -21,7 +21,7 @@ def app(tmp_path):
 
 @pytest.fixture
 def client(app):
-    with TestClient(app) as c:
+    with TestClient(app, headers={"X-Sweeparr-Request": "1"}) as c:
         yield c
 
 

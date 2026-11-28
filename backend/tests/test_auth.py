@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from sweeparr.db import get_session
@@ -57,3 +58,45 @@ def test_setup_then_login(client):
 def test_forged_cookie_rejected(client):
     client.cookies.set("sweeparr_session", "1.abc.def")
     assert client.get(f"{API}/candidates").status_code == 401
+
+
+HDR = {"X-Sweeparr-Request": "1"}
+
+
+@pytest.mark.parametrize(
+    "header", ["X-Forwarded-For", "Forwarded", "X-Real-IP", "X-Forwarded-Host"]
+)
+def test_local_bypass_ignored_when_forwarded_headers_present(app, header):
+    with TestClient(app, client=("192.168.1.5", 5000)) as c:
+        with get_session() as s:
+            SettingsStore(s).put("auth.local_bypass", True)
+        assert c.get(f"{API}/candidates").status_code == 200
+        assert c.get(f"{API}/candidates", headers={header: "1.2.3.4"}).status_code == 401
+
+
+def test_cookie_post_without_custom_header_is_403(authed):
+    key = authed.get(f"{API}/settings/general/apikey").json()["apiKey"]
+    authed.headers.pop("X-Sweeparr-Request")
+    r = authed.post(f"{API}/settings/general/apikey/regenerate")
+    assert r.status_code == 403 and "X-Sweeparr-Request" in r.json()["detail"]
+    assert authed.get(f"{API}/settings/general/apikey").json()["apiKey"] == key
+    # auth routes are guarded too
+    assert authed.post(f"{API}/auth/logout").status_code == 403
+    assert authed.post(f"{API}/auth/login", json={"username": "a", "password": "b"}).status_code == 403
+
+
+def test_bypass_post_without_custom_header_is_403(app, seed):
+    uid = seed("Maybe", subs=None, service="prime_video")
+    with TestClient(app, client=("192.168.1.5", 5000)) as c:
+        with get_session() as s:
+            SettingsStore(s).put("auth.local_bypass", True)
+        assert c.post(f"{API}/units/{uid}/confirm").status_code == 403
+        assert c.post(f"{API}/units/{uid}/confirm", headers=HDR).status_code == 200
+
+
+def test_api_key_post_needs_no_custom_header(app):
+    with TestClient(app) as c:
+        with get_session() as s:
+            key = SettingsStore(s).get("auth.api_key")
+        r = c.post(f"{API}/settings/general/apikey/regenerate", headers={"X-Api-Key": key})
+        assert r.status_code == 200

@@ -71,24 +71,47 @@ def _session_user(request: Request, store: SettingsStore, db: Session) -> bool:
     return db.get(User, uid) is not None
 
 
-def is_authenticated(request: Request, db: Session) -> bool:
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+CSRF_HEADER = "X-Sweeparr-Request"
+_PROXY_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP", "X-Forwarded-Host")
+
+
+def authenticated_by(request: Request, db: Session) -> str | None:
+    """How the request is authenticated: 'apikey', 'session', 'none', 'bypass', or None."""
     store = SettingsStore(db)
     key = store.get("auth.api_key")
     supplied = request.headers.get("X-Api-Key") or request.query_params.get("apikey")
     if supplied and key and secrets.compare_digest(supplied, key):
-        return True
+        return "apikey"
     if _session_user(request, store, db):
-        return True
+        return "session"
     if store.get("auth.method") == "none":
-        return True
+        return "none"
     if store.get("auth.local_bypass") is True:
-        return is_local(request.client.host if request.client else None)
-    return False
+        # Behind a reverse proxy client.host is the proxy, not the caller: never bypass.
+        if any(h in request.headers for h in _PROXY_HEADERS):
+            return None
+        if is_local(request.client.host if request.client else None):
+            return "bypass"
+    return None
+
+
+def is_authenticated(request: Request, db: Session) -> bool:
+    return authenticated_by(request, db) is not None
+
+
+def require_csrf_header(request: Request) -> None:
+    """A custom header forces a CORS preflight, which cross-origin pages cannot pass."""
+    if request.method not in SAFE_METHODS and request.headers.get(CSRF_HEADER) != "1":
+        raise HTTPException(403, f"missing {CSRF_HEADER} header")
 
 
 async def require_auth(request: Request, db: Session = Depends(get_db)) -> None:
-    if not is_authenticated(request, db):
+    how = authenticated_by(request, db)
+    if how is None:
         raise HTTPException(401, "Unauthorized")
+    if how != "apikey":
+        require_csrf_header(request)
 
 
 class Credentials(BaseModel):
@@ -103,7 +126,7 @@ def _set_cookie(response: Response, store: SettingsStore, user_id: int) -> None:
     )
 
 
-router = APIRouter(prefix="/auth", tags=["auth"])
+router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(require_csrf_header)])
 
 
 @router.get("/state")
