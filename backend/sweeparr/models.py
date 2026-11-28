@@ -58,7 +58,7 @@ class Unit(Base):
     evaluated_at: Mapped[datetime | None] = mapped_column(default=None)
     user_confirmed: Mapped[bool] = mapped_column(default=False)
     never_suggest: Mapped[bool] = mapped_column(default=False)
-    # sorted names of ASSUMED checks when the owner confirmed; None when not confirmed
+    # sorted [check_name, service_id] pairs (scan.assumption_basis) at confirm time; None if unconfirmed
     confirmed_assumed_json: Mapped[Any] = mapped_column(JSON, nullable=True, default=None)
 
 

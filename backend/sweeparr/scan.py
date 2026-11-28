@@ -69,8 +69,16 @@ async def _resolve_providers(session, clients: Clients) -> None:
     session.commit()
 
 
-def _assumed(ev: Evaluation) -> list[str]:
-    return sorted(c.name for c in ev.checks if c.confidence == Confidence.ASSUMED)
+def assumption_basis(ev: Evaluation) -> list[list[str]]:
+    """Sorted [check_name, service_id] pairs for the ASSUMED checks of an (unconfirmed) evaluation.
+
+    Stored in Unit.confirmed_assumed_json when the owner confirms; compared on every rescan.
+    """
+    if ev.offer is None:
+        return []
+    return sorted(
+        [c.name, ev.offer.service_id] for c in ev.checks if c.confidence == Confidence.ASSUMED
+    )
 
 
 def _evaluate_unit(
@@ -85,7 +93,7 @@ def _evaluate_unit(
     kw: dict[str, Any] = {"season": season, "managed": managed, "never_suggest": unit.never_suggest}
     ev = evaluate(local, offers, services, user_confirmed=False, **kw)
     if unit.user_confirmed:
-        if _assumed(ev) != sorted(unit.confirmed_assumed_json or []):
+        if assumption_basis(ev) != unit.confirmed_assumed_json:  # old flat format/None never match
             unit.user_confirmed = False  # confirmation must not outlive its basis
             unit.confirmed_assumed_json = None
         else:

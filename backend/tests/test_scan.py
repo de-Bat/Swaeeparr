@@ -206,22 +206,61 @@ async def test_user_confirmed_survives_rescan(sf):
     assert units(sf)[0].verdict == "likely_remove"
     with sf() as s:
         u = s.scalars(select(Unit)).one()
-        u.user_confirmed, u.confirmed_assumed_json = True, ["subtitles"]
+        u.user_confirmed, u.confirmed_assumed_json = True, [["subtitles", "prime_video"]]
         s.commit()
     await run_scan(sf, likely_clients())
     u = units(sf)[0]
-    assert (u.verdict, u.user_confirmed, u.confirmed_assumed_json) == ("remove", True, ["subtitles"])
+    assert (u.verdict, u.user_confirmed, u.confirmed_assumed_json) == ("remove", True, [["subtitles", "prime_video"]])
 
 
 async def test_confirmation_cleared_when_assumption_changes(sf):
     await run_scan(sf, likely_clients())
     with sf() as s:
         u = s.scalars(select(Unit)).one()
-        u.user_confirmed, u.confirmed_assumed_json = True, ["hdr"]  # basis differs from current
+        u.user_confirmed, u.confirmed_assumed_json = True, [["hdr", "prime_video"]]  # basis differs from current
         s.commit()
     await run_scan(sf, likely_clients())
     u = units(sf)[0]
     assert (u.verdict, u.user_confirmed, u.confirmed_assumed_json) == ("likely_remove", False, None)
+
+
+async def test_confirmation_kept_when_basis_identical(sf):
+    await run_scan(sf, likely_clients())
+    with sf() as s:
+        u = s.scalars(select(Unit)).one()
+        u.user_confirmed = True
+        u.confirmed_assumed_json = [["subtitles", "prime_video"]]
+        s.commit()
+    await run_scan(sf, likely_clients())
+    assert (units(sf)[0].verdict, units(sf)[0].user_confirmed) == ("remove", True)
+
+
+async def test_confirmation_cleared_when_service_changes_same_check(sf):
+    await run_scan(sf, likely_clients())
+    with sf() as s:
+        u = s.scalars(select(Unit)).one()
+        u.user_confirmed = True
+        u.confirmed_assumed_json = [["subtitles", "prime_video"]]
+        for svc in s.scalars(select(Service)):
+            if svc.provider_id == "hbo_max":
+                svc.subscribed = True
+            if svc.provider_id == "prime_video":
+                svc.subscribed = False
+        s.commit()
+    c = clients([jf_movie()], FakeJW([nf(sid="hbo_max", subs=None)]))
+    await run_scan(sf, c)
+    u = units(sf)[0]
+    assert (u.verdict, u.user_confirmed, u.confirmed_assumed_json) == ("likely_remove", False, None)
+
+
+async def test_old_flat_basis_format_never_matches(sf):
+    await run_scan(sf, likely_clients())
+    with sf() as s:
+        u = s.scalars(select(Unit)).one()
+        u.user_confirmed, u.confirmed_assumed_json = True, ["subtitles"]
+        s.commit()
+    await run_scan(sf, likely_clients())
+    assert (units(sf)[0].verdict, units(sf)[0].user_confirmed) == ("likely_remove", False)
 
 
 async def test_never_suggest_respected(sf):
