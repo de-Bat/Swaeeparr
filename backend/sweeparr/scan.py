@@ -81,7 +81,7 @@ def assumption_basis(ev: Evaluation) -> list[list[str]]:
     )
 
 
-def _evaluate_unit(
+def evaluate_unit(
     unit: Unit,
     local: LocalMedia,
     offers: list[Offer],
@@ -192,7 +192,7 @@ async def _run(session, clients: Clients) -> ScanResult:
             if unit is None:
                 unit = Unit(title_id=row.id, season=season)
                 session.add(unit)
-            ev = _evaluate_unit(unit, local, offers, services, season=season, managed=managed)
+            ev = evaluate_unit(unit, local, offers, services, season=season, managed=managed)
             unit.size_bytes = local.size_bytes
             unit.local_json = local_to_json(local)
             unit.offers_json = offers_json

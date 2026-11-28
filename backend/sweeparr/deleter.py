@@ -1,0 +1,271 @@
+"""Delete service: the only code path that removes owner files (via Radarr/Sonarr).
+
+Never deletes on a guess: every item is re-checked against fresh streaming data first.
+"""
+
+import logging
+from dataclasses import dataclass
+from typing import Literal
+
+from sqlalchemy import select
+
+from sweeparr import scan
+from sweeparr.clients._base import PartialDeleteError
+from sweeparr.domain import Evaluation, Offer, Verdict, local_from_json
+from sweeparr.http import UpstreamError
+from sweeparr.models import History, Title, Unit
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class DeleteRequest:
+    unit_ids: list[int]
+    whole_series: list[int]  # title ids
+
+
+@dataclass
+class DeleteOutcome:
+    unit_id: int | None
+    title_id: int
+    status: Literal["deleted", "skipped", "failed"]
+    message: str
+    freed_bytes: int
+
+
+class _Batch:
+    def __init__(self, session, clients: scan.Clients, add_exclusion: bool):
+        self.session, self.clients, self.add_exclusion = session, clients, add_exclusion
+        self.services = {s.provider_id: s for s in scan.SettingsStore(session).services()}
+        self.recheck_cache: dict[int, list[Offer] | str] = {}
+        self.outcomes: list[DeleteOutcome] = []
+        self.history_ids: dict[int, int] = {}  # id(outcome) -> History.id (deleted outcomes)
+
+    async def _fetch(self, t: Title) -> list[Offer]:
+        c = self.clients
+        jw = await c.justwatch.find(
+            t.kind, tmdb_id=t.tmdb_id, imdb_id=t.imdb_id, title=t.name, year=t.year
+        )
+        if jw is not None:
+            return await c.justwatch.offers(jw, fresh=True)
+        if c.tmdb is not None and t.tmdb_id is not None:
+            return await c.tmdb.offers(t.kind, t.tmdb_id)
+        return []
+
+    async def recheck(self, t: Title) -> list[Offer] | str:
+        """Fresh offers for the title (once per batch), or an error message. Never guesses."""
+        if t.id not in self.recheck_cache:
+            try:
+                self.recheck_cache[t.id] = await self._fetch(t)
+            except UpstreamError as exc:
+                self.recheck_cache[t.id] = f"could not re-check: {exc}"
+        return self.recheck_cache[t.id]
+
+    def evaluate(self, t: Title, u: Unit, offers: list[Offer]) -> Evaluation:
+        ev = scan.evaluate_unit(
+            u,
+            local_from_json(u.local_json),
+            offers,
+            self.services,
+            season=u.season,
+            managed=True,
+        )
+        self.session.commit()  # evaluate_unit may drop a stale confirmation
+        return ev
+
+    def add(self, unit_id, title_id, status, message, freed=0) -> DeleteOutcome:
+        o = DeleteOutcome(unit_id, title_id, status, message, freed)
+        self.outcomes.append(o)
+        return o
+
+    def service_name(self, ev: Evaluation) -> str | None:
+        if ev.offer is None:
+            return None
+        svc = self.services.get(ev.offer.service_id)
+        return svc.name if svc else None
+
+    def arr_problem(self, t: Title) -> str | None:
+        if t.kind == "movie":
+            if t.radarr_id is None:
+                return "not managed by Radarr"
+            return None if self.clients.radarr is not None else "Radarr is not configured"
+        if t.sonarr_id is None:
+            return "not managed by Sonarr"
+        return None if self.clients.sonarr is not None else "Sonarr is not configured"
+
+    async def clear_request(self, t: Title, actions: list[str], warnings: list[str]) -> None:
+        seerr = self.clients.jellyseerr
+        if seerr is None or t.tmdb_id is None:
+            return
+        try:
+            if await seerr.clear_request(t.kind, t.tmdb_id):
+                actions.append("Jellyseerr: request cleared")
+        except UpstreamError as exc:
+            warnings.append(f"Jellyseerr: could not clear request: {exc}")
+
+    def record(self, t: Title, season, size, service, actions, warnings) -> int:
+        row = History(
+            at=scan._now(),
+            title_name=t.name,
+            season=season,
+            size_bytes=size,
+            service_name=service,
+            actions_json=actions,
+            warnings_json=warnings,
+        )
+        self.session.add(row)
+        self.session.commit()
+        return row.id
+
+    def finish(self, unit_id, t: Title, season, size, ev, actions, warnings, delete_units) -> None:
+        """Success path: Jellyseerr, history row, drop unit rows, outcome."""
+        hid = self.record(t, season, size, self.service_name(ev), actions, warnings)
+        for u in delete_units:
+            self.session.delete(u)
+        self.session.commit()
+        msg = "deleted" + "".join(f"; warning: {w}" for w in warnings)
+        o = self.add(unit_id, t.id, "deleted", msg, size)
+        self.history_ids[id(o)] = hid
+
+    async def run_arr(self, call, t, unit_id, season, size, ev):
+        """Run an arr delete. Returns actions on success, None after recording a failure."""
+        try:
+            return await call()
+        except PartialDeleteError as exc:  # before UpstreamError: it is a subclass
+            warnings = [f"partially deleted: {exc.cause}"]
+            self.record(t, season, 0, self.service_name(ev), list(exc.actions), warnings)
+            self.add(unit_id, t.id, "failed", warnings[0])
+        except UpstreamError as exc:
+            self.add(unit_id, t.id, "failed", str(exc))
+        return None
+
+    async def delete_unit(self, unit_id: int) -> None:
+        u = self.session.get(Unit, unit_id)
+        if u is None:
+            self.add(unit_id, 0, "skipped", "unit not found")
+            return
+        t = self.session.get(Title, u.title_id)
+        if t is None:
+            self.add(unit_id, u.title_id, "skipped", "title not found")
+            return
+        if u.verdict != Verdict.REMOVE.value:
+            self.add(unit_id, t.id, "skipped", "not approved")
+            return
+        problem = self.arr_problem(t)
+        if problem:
+            self.add(unit_id, t.id, "skipped", problem)
+            return
+        offers = await self.recheck(t)
+        if isinstance(offers, str):
+            self.add(unit_id, t.id, "skipped", offers)
+            return
+        ev = self.evaluate(t, u, offers)
+        if ev.verdict != Verdict.REMOVE:
+            self.add(unit_id, t.id, "skipped", f"re-check: {ev.reason}")
+            return
+
+        if t.kind == "movie":
+            def call():
+                return self.clients.radarr.delete_files_and_unmonitor(
+                    t.radarr_id, add_exclusion=self.add_exclusion
+                )
+        else:
+            def call():
+                return self.clients.sonarr.delete_season(t.sonarr_id, u.season)
+
+        actions = await self.run_arr(call, t, unit_id, u.season, u.size_bytes, ev)
+        if actions is None:
+            return
+        actions, warnings = list(actions), []
+        await self.clear_request(t, actions, warnings)
+        self.finish(unit_id, t, u.season, u.size_bytes, ev, actions, warnings, [u])
+
+    async def delete_whole_series(self, title_id: int, requested_units: list[int]) -> None:
+        t = self.session.get(Title, title_id)
+        if t is None:
+            self.add(None, title_id, "skipped", "title not found")
+            return
+
+        def skip(reason: str) -> None:
+            self.add(None, t.id, "skipped", reason)
+            for uid in requested_units:
+                self.add(uid, t.id, "skipped", reason)
+
+        units = list(
+            self.session.scalars(select(Unit).where(Unit.title_id == t.id).order_by(Unit.season))
+        )
+        if t.kind != "series":
+            return skip("not a series")
+        if not t.ended:
+            return skip("series has not ended")
+        if not units:
+            return skip("no seasons to delete")
+        problem = self.arr_problem(t)
+        if problem:
+            return skip(problem)
+        for u in units:
+            if u.verdict != Verdict.REMOVE.value:
+                return skip(f"season {u.season} not approved")
+        offers = await self.recheck(t)
+        if isinstance(offers, str):
+            return skip(offers)
+        first_ev = None
+        for u in units:
+            ev = self.evaluate(t, u, offers)
+            if ev.verdict != Verdict.REMOVE:
+                return skip(f"re-check: season {u.season}: {ev.reason}")
+            first_ev = first_ev or ev
+        assert first_ev is not None
+        size = sum(u.size_bytes for u in units)
+
+        actions = await self.run_arr(
+            lambda: self.clients.sonarr.delete_series(t.sonarr_id, add_exclusion=self.add_exclusion),
+            t,
+            None,
+            None,
+            size,
+            first_ev,
+        )
+        if actions is None:
+            return
+        actions, warnings = list(actions), []
+        await self.clear_request(t, actions, warnings)
+        self.finish(None, t, None, size, first_ev, actions, warnings, units)
+
+    async def refresh_jellyfin(self) -> None:
+        deleted = [o for o in self.outcomes if o.status == "deleted"]
+        if not deleted:
+            return
+        try:
+            await self.clients.jellyfin.refresh()
+        except UpstreamError as exc:
+            warning = f"Jellyfin: refresh failed: {exc}"
+            last = deleted[-1]
+            last.message += f"; warning: {warning}"
+            row = self.session.get(History, self.history_ids[id(last)])
+            row.warnings_json = [*(row.warnings_json or []), warning]
+            self.session.commit()
+
+
+async def delete_items(
+    session_factory, clients: scan.Clients, req: DeleteRequest, *, add_exclusion: bool
+) -> list[DeleteOutcome]:
+    # Wait (never reject) so a scan and a delete batch can not interleave.
+    async with scan._scan_lock:
+        with session_factory() as session:
+            batch = _Batch(session, clients, add_exclusion)
+            whole = list(dict.fromkeys(req.whole_series))
+            by_title: dict[int, list[int]] = {}
+            singles: list[int] = []
+            for uid in dict.fromkeys(req.unit_ids):
+                u = session.get(Unit, uid)
+                if u is not None and u.title_id in whole:
+                    by_title.setdefault(u.title_id, []).append(uid)
+                else:
+                    singles.append(uid)
+            for uid in singles:
+                await batch.delete_unit(uid)
+            for tid in whole:
+                await batch.delete_whole_series(tid, by_title.get(tid, []))
+            await batch.refresh_jellyfin()
+            return batch.outcomes
