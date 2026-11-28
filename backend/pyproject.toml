@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sweeparr"
+version = "0.1.0"
+description = "Sweeparr: find and remove streaming-redundant media from the *arr stack"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.110",
+    "sqlalchemy>=2.0,<3",
+    "httpx>=0.27",
+    "apscheduler>=3.10,<4",
+    "passlib[bcrypt]>=1.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "respx>=0.21",
+]
+
+[tool.setuptools.packages.find]
+include = ["sweeparr*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+filterwarnings = [
+    # starlette.testclient wraps httpx and warns it prefers httpx2; upstream issue, not ours.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
