@@ -27,3 +27,12 @@ class ApiClient:
         if resp.status_code >= 400:
             raise UpstreamError(self.service, resp.status_code, resp.text[:200])
         return resp
+
+
+class PartialDeleteError(UpstreamError):
+    """A destructive step failed after the unmonitor succeeded; `actions` is what completed."""
+
+    def __init__(self, actions: list[str], cause: UpstreamError):
+        super().__init__(cause.service, cause.status, cause.message)
+        self.actions = actions
+        self.cause = cause

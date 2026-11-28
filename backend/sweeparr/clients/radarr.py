@@ -1,4 +1,5 @@
-from sweeparr.clients._base import ApiClient
+from sweeparr.clients._base import ApiClient, PartialDeleteError
+from sweeparr.http import UpstreamError
 
 
 class RadarrClient(ApiClient):
@@ -12,32 +13,48 @@ class RadarrClient(ApiClient):
         return {m["tmdbId"]: m["id"] for m in movies if m.get("hasFile") and m.get("tmdbId")}
 
     async def delete_files_and_unmonitor(self, movie_id: int, *, add_exclusion: bool) -> list[str]:
-        """Unmonitor first (failure aborts before any delete), then files, then exclusion."""
-        movie = None
-        if add_exclusion:  # read-only; needed for the exclusion body
+        """Unmonitor first (failure aborts before any delete), then files, then exclusion.
+
+        A failure after the unmonitor raises PartialDeleteError carrying the completed actions.
+        """
+        exclusion = None
+        if add_exclusion:  # read everything needed before the first destructive call
             movie = (await self._call("GET", f"/api/v3/movie/{movie_id}")).json()
+            exclusion = {
+                "tmdbId": movie["tmdbId"],
+                "movieTitle": movie.get("title"),
+                "movieYear": movie.get("year"),
+            }
 
         await self._call(
             "PUT", "/api/v3/movie/editor", json={"movieIds": [movie_id], "monitored": False}
         )
         actions = ["Radarr: unmonitored"]
+        deleted = gone = 0
+        try:
+            files = (
+                await self._call("GET", "/api/v3/moviefile", params={"movieId": movie_id})
+            ).json()
+            for f in files:
+                try:
+                    await self._call("DELETE", f"/api/v3/moviefile/{f['id']}")
+                    deleted += 1
+                except UpstreamError as exc:
+                    if exc.status != 404:  # 404: already deleted (e.g. a retried timed-out call)
+                        raise
+                    gone += 1
+            if not files:
+                actions.append("Radarr: no files to delete")
+            if deleted:
+                actions.append(f"Radarr: deleted {deleted} file(s)")
+            if gone:
+                actions.append(f"Radarr: {gone} file(s) already gone")
 
-        files = (await self._call("GET", "/api/v3/moviefile", params={"movieId": movie_id})).json()
-        for f in files:
-            await self._call("DELETE", f"/api/v3/moviefile/{f['id']}")
-        actions.append(
-            f"Radarr: deleted {len(files)} file(s)" if files else "Radarr: no files to delete"
-        )
-
-        if movie is not None:
-            await self._call(
-                "POST",
-                "/api/v3/exclusions",
-                json={
-                    "tmdbId": movie["tmdbId"],
-                    "movieTitle": movie.get("title"),
-                    "movieYear": movie.get("year"),
-                },
-            )
-            actions.append("Radarr: added import exclusion")
+            if exclusion is not None:
+                await self._call("POST", "/api/v3/exclusions", json=exclusion)
+                actions.append("Radarr: added import exclusion")
+        except UpstreamError as exc:
+            if deleted and not any("deleted" in a for a in actions):
+                actions.append(f"Radarr: deleted {deleted} file(s)")
+            raise PartialDeleteError(actions, exc) from exc
         return actions

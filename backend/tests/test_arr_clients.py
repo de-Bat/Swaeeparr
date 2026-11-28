@@ -6,6 +6,7 @@ import pytest
 import respx
 
 import sweeparr.http as http_mod
+from sweeparr.clients._base import PartialDeleteError
 from sweeparr.clients.bazarr import BazarrClient
 from sweeparr.clients.jellyseerr import JellyseerrClient
 from sweeparr.clients.radarr import RadarrClient
@@ -324,3 +325,56 @@ async def test_bazarr_has_subs_none_on_error_or_unknown_shape(http):
         assert await bz.has_subs("movie", 5) is None
     m.mock(side_effect=httpx.ConnectError("down"))
     assert await bz.has_subs("movie", 5) is None
+
+
+@respx.mock
+async def test_radarr_partial_delete_error_carries_actions(http):
+    _, _, dels, excl = mock_radarr(files=[11, 12])
+    dels[12].mock(return_value=httpx.Response(500))
+    with pytest.raises(PartialDeleteError) as e:
+        await RadarrClient(http, RADARR, "K").delete_files_and_unmonitor(5, add_exclusion=True)
+    assert e.value.actions == ["Radarr: unmonitored", "Radarr: deleted 1 file(s)"]
+    assert isinstance(e.value.cause, UpstreamError) and e.value.status == 500
+    assert not excl.called
+
+
+@respx.mock
+async def test_radarr_moviefile_404_treated_as_deleted(http):
+    _, _, dels, _ = mock_radarr(files=[11, 12])
+    dels[11].mock(return_value=httpx.Response(404, text="gone"))
+    actions = await RadarrClient(http, RADARR, "K").delete_files_and_unmonitor(
+        5, add_exclusion=False
+    )
+    assert actions == [
+        "Radarr: unmonitored",
+        "Radarr: deleted 1 file(s)",
+        "Radarr: 1 file(s) already gone",
+    ]
+
+
+@respx.mock
+async def test_sonarr_exclusion_failure_after_delete_is_partial(http):
+    _, _, _, _, excl = mock_sonarr()
+    excl.mock(return_value=httpx.Response(400, text="exists"))
+    with pytest.raises(PartialDeleteError) as e:
+        await SonarrClient(http, SONARR, "K").delete_series(7, add_exclusion=True)
+    assert e.value.actions == ["Sonarr: unmonitored series", "Sonarr: deleted 3 file(s)"]
+    assert e.value.status == 400
+
+
+@respx.mock
+async def test_sonarr_delete_season_episode_monitor_failure_deletes_nothing(http):
+    _, mon, files, bulk, _ = mock_sonarr()
+    mon.mock(return_value=httpx.Response(400, text="bad"))
+    with pytest.raises(UpstreamError) as e:
+        await SonarrClient(http, SONARR, "K").delete_season(7, 1)
+    assert not isinstance(e.value, PartialDeleteError)
+    assert not files.called and not bulk.called
+
+
+@respx.mock
+async def test_sonarr_bulk_delete_404_treated_as_deleted(http):
+    _, _, _, bulk, _ = mock_sonarr()
+    bulk.mock(return_value=httpx.Response(404, text="gone"))
+    actions = await SonarrClient(http, SONARR, "K").delete_season(7, 1)
+    assert actions[-1] == "Sonarr: 2 file(s) already gone"
