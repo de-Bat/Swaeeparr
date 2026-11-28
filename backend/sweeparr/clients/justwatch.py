@@ -233,7 +233,10 @@ class JustWatchClient:
             if _HDR_TECH & set(raw.get("videoTechnology") or []):
                 g["hdr"] = True  # absence of a tag is "unknown", never False
             subs = raw.get("subtitleLanguages")
-            if isinstance(subs, list):
+            # Observed live (IL, 2026-11): flatrate offers return subtitleLanguages == [] across the
+            # board, so empty means "no data", not "no subtitles" -> leave None (rules fall back to
+            # the service's Hebrew default). Only non-empty lists are trusted.
+            if isinstance(subs, list) and subs:
                 g["subs"] = g["subs"] or []
                 for tag in subs:
                     lang = _norm_lang(tag)

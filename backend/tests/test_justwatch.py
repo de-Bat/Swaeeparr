@@ -133,11 +133,25 @@ async def test_offers_hd_without_hdr_data_is_none(jw):
     (o,) = await jw.offers(DUNE_2021)
     assert o.presentation == Res.HD
     assert o.hdr is None
-    assert o.subtitle_langs == []  # present but empty stays []
+    assert o.subtitle_langs is None  # JW [] means "no data", not "no subtitles"
 
 
 @respx.mock
-async def test_offers_missing_subs_is_none_not_empty(jw):
+async def test_offers_empty_subs_list_is_none(jw):
+    mock_gql(load("justwatch_offers_movie.json"))  # real recording: subtitleLanguages == []
+    (o,) = await jw.offers(DUNE_2021)
+    assert o.subtitle_langs is None
+
+
+@respx.mock
+async def test_offers_he_subs_fixture_yields_he(jw):
+    mock_gql(load("justwatch_offers_movie_uhd.json"))
+    o = next(x for x in await jw.offers(DUNE_2021) if x.monetization == "FLATRATE")
+    assert "he" in o.subtitle_langs
+
+
+@respx.mock
+async def test_offers_missing_subs_field_is_none(jw):
     mock_gql(load("justwatch_offers_movie_nosubs.json"))
     (o,) = await jw.offers(DUNE_2021)
     assert o.subtitle_langs is None
