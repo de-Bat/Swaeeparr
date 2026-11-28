@@ -37,6 +37,13 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     try {
       const data = await res.json();
       if (typeof data?.detail === "string") message = data.detail;
+      else if (Array.isArray(data?.detail)) {
+        // FastAPI validation errors: [{msg: "Value error, scan time must be HH:MM", ...}]
+        const msgs = data.detail
+          .map((d: { msg?: unknown }) => (typeof d?.msg === "string" ? d.msg.replace(/^Value error, /, "") : ""))
+          .filter(Boolean);
+        if (msgs.length) message = msgs.join("; ");
+      }
     } catch {
       /* non-JSON error body */
     }

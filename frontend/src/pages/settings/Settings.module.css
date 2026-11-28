@@ -1,0 +1,156 @@
+.form {
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card {
+  margin: 0;
+  padding: 12px 16px 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.card legend {
+  padding: 0 6px;
+  color: var(--text-strong);
+  font-weight: 500;
+}
+
+.tag {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.field > span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.field input,
+.field select,
+.row input,
+.row select {
+  min-height: 36px;
+  padding: 0 8px;
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.field input[readonly] {
+  opacity: 0.7;
+}
+
+.hint {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.error {
+  margin: 4px 0 0;
+  color: var(--danger);
+}
+
+.warning {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--warn, #e0a030);
+  color: var(--warn, #e0a030);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.result {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin-top: 10px;
+  cursor: pointer;
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+}
+
+.keyRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.keyRow input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th {
+  text-align: left;
+  padding: 8px;
+  color: var(--text-muted);
+  font-weight: 400;
+  border-bottom: 1px solid var(--border);
+}
+
+.table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.table .check {
+  margin-top: 0;
+}
+
+@media (max-width: 768px) {
+  .field input,
+  .field select,
+  .row input,
+  .row select,
+  .check {
+    min-height: 44px;
+  }
+
+  .check input {
+    width: 24px;
+    height: 24px;
+  }
+}

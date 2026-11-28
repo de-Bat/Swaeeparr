@@ -1,0 +1,182 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { apiGet, apiSend } from "../../api";
+import candStyles from "../../candidates/Candidates.module.css";
+import { applyTheme, type Theme, useTheme } from "../../hooks/useTheme";
+import styles from "./Settings.module.css";
+import { type GeneralSettings, useGeneralQuery, useSaveGeneral } from "./generalSettings";
+import SaveToolbar from "./SaveToolbar";
+import { useDraft } from "./useDraft";
+
+type Form = Pick<GeneralSettings, "scanTime" | "authMethod" | "localBypass">;
+
+const PORT = "7979";
+const MASK = "********";
+const SCAN_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const WARNING = "Anyone who can reach Sweeparr can delete files.";
+const KEY_QUERY = ["settings", "general", "apikey"];
+
+function ApiKeyField() {
+  const queryClient = useQueryClient();
+  const key = useQuery({
+    queryKey: KEY_QUERY,
+    queryFn: () => apiGet<{ apiKey: string | null }>("/settings/general/apikey"),
+  });
+  const [shown, setShown] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const regenerate = useMutation({
+    mutationFn: () => apiSend<{ apiKey: string }>("POST", "/settings/general/apikey/regenerate"),
+    onSuccess: (data) => {
+      queryClient.setQueryData(KEY_QUERY, data);
+      setConfirming(false);
+      setShown(true);
+    },
+  });
+  const apiKey = key.data?.apiKey ?? "";
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(apiKey);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard unavailable */
+    }
+  };
+
+  return (
+    <div className={styles.field}>
+      <label htmlFor="general-api-key">
+        <span>API key</span>
+      </label>
+      <div className={styles.keyRow}>
+        <input
+          id="general-api-key"
+          readOnly
+          type="text"
+          value={key.isPending ? "" : shown ? apiKey : MASK}
+        />
+        <button type="button" className={candStyles.btn} onClick={() => setShown((s) => !s)}>
+          {shown ? "Hide" : "Show"}
+        </button>
+        <button type="button" className={candStyles.btn} disabled={!apiKey} onClick={copy}>
+          {copied ? "Copied" : "Copy"}
+        </button>
+        <button type="button" className={candStyles.btn} onClick={() => setConfirming(true)}>
+          Regenerate
+        </button>
+      </div>
+      {key.error && <p role="alert">Could not load API key: {(key.error as Error).message}</p>}
+      {regenerate.error && <p role="alert">{(regenerate.error as Error).message}</p>}
+      {confirming && (
+        <div className={styles.confirm} role="group" aria-label="Confirm regenerate API key">
+          <p>Regenerate the API key? Anything using the current key will stop working.</p>
+          <div className={styles.actions}>
+            <button type="button" className={candStyles.btn} onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={`${candStyles.btn} ${candStyles.primary}`}
+              disabled={regenerate.isPending}
+              onClick={() => regenerate.mutate()}
+            >
+              Confirm regenerate
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function General() {
+  const general = useGeneralQuery();
+  const { theme } = useTheme();
+  const server = useMemo<Form | undefined>(
+    () =>
+      general.data && {
+        scanTime: general.data.scanTime,
+        authMethod: general.data.authMethod,
+        localBypass: general.data.localBypass,
+      },
+    [general.data],
+  );
+  const { value, dirty, patch, reset } = useDraft<Form>(server);
+  const save = useSaveGeneral(reset);
+
+  const scanOk = !value || SCAN_RE.test(value.scanTime);
+  const onSave = () => {
+    if (value && general.data) save.mutate({ ...general.data, ...value });
+  };
+
+  return (
+    <div className={candStyles.page}>
+      <SaveToolbar disabled={!dirty || !scanOk} busy={save.isPending} onSave={onSave} />
+      <div className={candStyles.content}>
+        {general.error && <p role="alert">Could not load settings: {(general.error as Error).message}</p>}
+        {save.error && <p role="alert">{(save.error as Error).message}</p>}
+        {general.isPending && <p>Loading…</p>}
+        {value && (
+          <div className={styles.form}>
+            <fieldset className={styles.card} aria-label="Host">
+              <legend>Host</legend>
+              <label className={styles.field}>
+                <span>Port</span>
+                <input type="text" readOnly value={PORT} />
+              </label>
+              <p className={styles.hint}>Set with the container environment; restart to change.</p>
+              <label className={styles.field}>
+                <span>Scan time</span>
+                <input
+                  type="time"
+                  value={value.scanTime}
+                  onChange={(e) => patch({ scanTime: e.target.value })}
+                />
+              </label>
+              {!scanOk && <p className={styles.error}>Scan time must be HH:MM</p>}
+            </fieldset>
+            <fieldset className={styles.card} aria-label="Security">
+              <legend>Security</legend>
+              <label className={styles.field}>
+                <span>Authentication</span>
+                <select
+                  value={value.authMethod}
+                  onChange={(e) => patch({ authMethod: e.target.value as Form["authMethod"] })}
+                >
+                  <option value="forms">Forms (login page)</option>
+                  <option value="none">None</option>
+                </select>
+              </label>
+              <label className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={value.localBypass}
+                  onChange={(e) => patch({ localBypass: e.target.checked })}
+                />
+                Local bypass
+              </label>
+              {(value.authMethod === "none" || value.localBypass) && (
+                <p className={styles.warning} role="note">
+                  {WARNING}
+                </p>
+              )}
+              <ApiKeyField />
+            </fieldset>
+            <fieldset className={styles.card} aria-label="Appearance">
+              <legend>Appearance</legend>
+              <label className={styles.field}>
+                <span>Theme</span>
+                <select value={theme} onChange={(e) => applyTheme(e.target.value as Theme)}>
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                </select>
+              </label>
+            </fieldset>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

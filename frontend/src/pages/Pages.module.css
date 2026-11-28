@@ -7,6 +7,12 @@
   border-radius: 3px;
 }
 
+@media (max-width: 768px) {
+  .input {
+    min-height: 44px;
+  }
+}
+
 .pager {
   display: flex;
   align-items: center;
