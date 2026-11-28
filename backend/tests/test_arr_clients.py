@@ -378,3 +378,9 @@ async def test_sonarr_bulk_delete_404_treated_as_deleted(http):
     bulk.mock(return_value=httpx.Response(404, text="gone"))
     actions = await SonarrClient(http, SONARR, "K").delete_season(7, 1)
     assert actions[-1] == "Sonarr: 2 file(s) already gone"
+
+
+@respx.mock
+async def test_sonarr_seasons_with_files(http):
+    mock_sonarr()
+    assert await SonarrClient(http, SONARR, "K").seasons_with_files(7) == {1, 2}

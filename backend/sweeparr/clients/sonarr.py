@@ -19,6 +19,9 @@ class SonarrClient(ApiClient):
         resp = await self._call("GET", "/api/v3/episodefile", params={"seriesId": series_id})
         return resp.json()
 
+    async def seasons_with_files(self, series_id: int) -> set[int]:
+        return {f["seasonNumber"] for f in await self._episode_files(series_id)}
+
     async def _delete_files(self, file_ids: list[int]) -> str:
         if not file_ids:
             return "Sonarr: no files to delete"

@@ -60,6 +60,10 @@ class FakeRadarr:
 class FakeSonarr:
     def __init__(self, fail=None):
         self.fail, self.seasons, self.series = fail, [], []
+        self.files = {1, 2}
+
+    async def seasons_with_files(self, series_id):
+        return set(self.files)
 
     async def delete_season(self, series_id, season):
         self.seasons.append((series_id, season))
@@ -288,3 +292,44 @@ async def test_waits_for_scan_lock(sf):
         assert radarr.calls == [] and not task.done()
     (o,) = await task
     assert o.status == "deleted"
+
+
+async def test_season_delete_does_not_clear_jellyseerr_but_series_does(sf):
+    tid, ids = add_series(sf)
+    seerr, jw = FakeSeerr(), FakeJW([nf(seasons={1, 2})])
+    await run(sf, mk(jw, jellyseerr=seerr), [ids[0]])
+    assert seerr.calls == []
+    sonarr = FakeSonarr()
+    sonarr.files = {2}  # season 1 files are gone
+    await run(sf, mk(jw, sonarr=sonarr, jellyseerr=seerr), series=[tid])
+    assert seerr.calls == [("series", 7)]
+
+
+async def test_jellyseerr_non_upstream_error_after_delete_still_records_history(sf):
+    _, u1 = add_movie(sf, tmdb=100, radarr_id=11)
+    _, u2 = add_movie(sf, tmdb=101, radarr_id=12)
+    outs = await run(sf, mk(jellyseerr=FakeSeerr(error=ValueError("not json"))), [u1, u2])
+    assert [o.status for o in outs] == ["deleted", "deleted"]
+    h1, h2 = history(sf)
+    assert h1.warnings_json and h2.warnings_json and unit_ids(sf) == []
+
+
+async def test_unexpected_arr_error_fails_item_and_continues(sf):
+    t1, u1 = add_movie(sf, tmdb=100, radarr_id=11)
+    t2, u2 = add_movie(sf, tmdb=101, radarr_id=12)
+    radarr = FakeRadarr(fail={11: KeyError("tmdbId")})
+    outs = await run(sf, mk(radarr=radarr), [u1, u2])
+    assert [o.status for o in outs] == ["failed", "deleted"]
+    assert outs[0].message.startswith("unexpected error: KeyError")
+    h1, _ = history(sf)
+    assert h1.actions_json == ["Radarr: unmonitor may have been applied"] and h1.warnings_json
+    assert unit_ids(sf) == [u1]
+
+
+async def test_whole_series_skips_when_sonarr_has_unevaluated_season(sf):
+    tid, ids = add_series(sf)
+    sonarr = FakeSonarr()
+    sonarr.files = {1, 2, 3}
+    (o,) = await run(sf, mk(FakeJW([nf(seasons={1, 2})]), sonarr=sonarr), series=[tid])
+    assert o.status == "skipped" and o.message == "season 3 not evaluated"
+    assert sonarr.series == [] and len(unit_ids(sf)) == 2

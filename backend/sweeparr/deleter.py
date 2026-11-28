@@ -93,16 +93,6 @@ class _Batch:
             return "not managed by Sonarr"
         return None if self.clients.sonarr is not None else "Sonarr is not configured"
 
-    async def clear_request(self, t: Title, actions: list[str], warnings: list[str]) -> None:
-        seerr = self.clients.jellyseerr
-        if seerr is None or t.tmdb_id is None:
-            return
-        try:
-            if await seerr.clear_request(t.kind, t.tmdb_id):
-                actions.append("Jellyseerr: request cleared")
-        except UpstreamError as exc:
-            warnings.append(f"Jellyseerr: could not clear request: {exc}")
-
     def record(self, t: Title, season, size, service, actions, warnings) -> int:
         row = History(
             at=scan._now(),
@@ -117,15 +107,30 @@ class _Batch:
         self.session.commit()
         return row.id
 
-    def finish(self, unit_id, t: Title, season, size, ev, actions, warnings, delete_units) -> None:
-        """Success path: Jellyseerr, history row, drop unit rows, outcome."""
-        hid = self.record(t, season, size, self.service_name(ev), actions, warnings)
+    async def finish(self, unit_id, t: Title, season, size, ev, actions, delete_units, clear) -> None:
+        """Success path. History row + unit removal are committed BEFORE any side step."""
+        hid = self.record(t, season, size, self.service_name(ev), actions, [])
         for u in delete_units:
             self.session.delete(u)
         self.session.commit()
-        msg = "deleted" + "".join(f"; warning: {w}" for w in warnings)
-        o = self.add(unit_id, t.id, "deleted", msg, size)
+        o = self.add(unit_id, t.id, "deleted", "deleted", size)
         self.history_ids[id(o)] = hid
+        seerr = self.clients.jellyseerr
+        if clear and seerr is not None and t.tmdb_id is not None:
+            try:
+                if await seerr.clear_request(t.kind, t.tmdb_id):
+                    self.amend(o, action="Jellyseerr: request cleared")
+            except Exception as exc:  # post-delete: must never abort the batch
+                self.amend(o, warning=f"Jellyseerr: could not clear request: {exc}")
+
+    def amend(self, o: DeleteOutcome, *, action: str | None = None, warning: str | None = None):
+        row = self.session.get(History, self.history_ids[id(o)])
+        if action:
+            row.actions_json = [*(row.actions_json or []), action]
+        if warning:
+            row.warnings_json = [*(row.warnings_json or []), warning]
+            o.message += f"; warning: {warning}"
+        self.session.commit()
 
     async def run_arr(self, call, t, unit_id, season, size, ev):
         """Run an arr delete. Returns actions on success, None after recording a failure."""
@@ -137,6 +142,13 @@ class _Batch:
             self.add(unit_id, t.id, "failed", warnings[0])
         except UpstreamError as exc:
             self.add(unit_id, t.id, "failed", str(exc))
+        except Exception as exc:  # malformed arr response etc.: unmonitor may have happened
+            arr = "Radarr" if t.kind == "movie" else "Sonarr"
+            msg = f"unexpected error: {type(exc).__name__}: {exc}"
+            self.record(
+                t, season, 0, self.service_name(ev), [f"{arr}: unmonitor may have been applied"], [msg]
+            )
+            self.add(unit_id, t.id, "failed", msg)
         return None
 
     async def delete_unit(self, unit_id: int) -> None:
@@ -176,9 +188,10 @@ class _Batch:
         actions = await self.run_arr(call, t, unit_id, u.season, u.size_bytes, ev)
         if actions is None:
             return
-        actions, warnings = list(actions), []
-        await self.clear_request(t, actions, warnings)
-        self.finish(unit_id, t, u.season, u.size_bytes, ev, actions, warnings, [u])
+        # Jellyseerr clear wipes the whole media entry: only safe for movies
+        await self.finish(
+            unit_id, t, u.season, u.size_bytes, ev, list(actions), [u], t.kind == "movie"
+        )
 
     async def delete_whole_series(self, title_id: int, requested_units: list[int]) -> None:
         t = self.session.get(Title, title_id)
@@ -209,6 +222,14 @@ class _Batch:
         offers = await self.recheck(t)
         if isinstance(offers, str):
             return skip(offers)
+        try:
+            with_files = await self.clients.sonarr.seasons_with_files(t.sonarr_id)
+        except UpstreamError as exc:
+            return skip(f"could not re-check: {exc}")
+        evaluated = {u.season for u in units}
+        for n in sorted(with_files):
+            if n not in evaluated:
+                return skip(f"season {n} not evaluated")
         first_ev = None
         for u in units:
             ev = self.evaluate(t, u, offers)
@@ -228,9 +249,7 @@ class _Batch:
         )
         if actions is None:
             return
-        actions, warnings = list(actions), []
-        await self.clear_request(t, actions, warnings)
-        self.finish(None, t, None, size, first_ev, actions, warnings, units)
+        await self.finish(None, t, None, size, first_ev, list(actions), units, True)
 
     async def refresh_jellyfin(self) -> None:
         deleted = [o for o in self.outcomes if o.status == "deleted"]
@@ -238,13 +257,8 @@ class _Batch:
             return
         try:
             await self.clients.jellyfin.refresh()
-        except UpstreamError as exc:
-            warning = f"Jellyfin: refresh failed: {exc}"
-            last = deleted[-1]
-            last.message += f"; warning: {warning}"
-            row = self.session.get(History, self.history_ids[id(last)])
-            row.warnings_json = [*(row.warnings_json or []), warning]
-            self.session.commit()
+        except Exception as exc:  # post-delete: never lose the outcomes
+            self.amend(deleted[-1], warning=f"Jellyfin: refresh failed: {exc}")
 
 
 async def delete_items(
