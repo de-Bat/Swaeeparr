@@ -1,0 +1,86 @@
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import JSON, ForeignKey
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    value: Mapped[Any] = mapped_column(JSON, nullable=True)
+
+
+class Service(Base):
+    __tablename__ = "service"
+    provider_id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    subscribed: Mapped[bool] = mapped_column(default=False)
+    hebrew_default: Mapped[str] = mapped_column(default="unknown")
+    uhd_implies_hdr: Mapped[bool] = mapped_column(default=False)
+    jw_provider_id: Mapped[int | None] = mapped_column(default=None)
+    tmdb_provider_id: Mapped[int | None] = mapped_column(default=None)
+
+
+class Title(Base):
+    __tablename__ = "title"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str]  # 'movie' | 'series'
+    jellyfin_id: Mapped[str | None] = mapped_column(default=None)
+    tmdb_id: Mapped[int | None] = mapped_column(default=None)
+    tvdb_id: Mapped[int | None] = mapped_column(default=None)
+    imdb_id: Mapped[str | None] = mapped_column(default=None)
+    name: Mapped[str]
+    year: Mapped[int | None] = mapped_column(default=None)
+    poster_url: Mapped[str | None] = mapped_column(default=None)
+    ended: Mapped[bool] = mapped_column(default=False)
+    radarr_id: Mapped[int | None] = mapped_column(default=None)
+    sonarr_id: Mapped[int | None] = mapped_column(default=None)
+
+
+class Unit(Base):
+    """One per movie or per season."""
+
+    __tablename__ = "unit"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title_id: Mapped[int] = mapped_column(ForeignKey("title.id"))
+    season: Mapped[int | None] = mapped_column(default=None)
+    size_bytes: Mapped[int] = mapped_column(default=0)
+    local_json: Mapped[Any] = mapped_column(JSON, nullable=True)
+    offers_json: Mapped[Any] = mapped_column(JSON, nullable=True)
+    verdict: Mapped[str | None] = mapped_column(default=None)
+    checks_json: Mapped[Any] = mapped_column(JSON, nullable=True)
+    reason: Mapped[str | None] = mapped_column(default=None)
+    evaluated_at: Mapped[datetime | None] = mapped_column(default=None)
+    user_confirmed: Mapped[bool] = mapped_column(default=False)
+    never_suggest: Mapped[bool] = mapped_column(default=False)
+
+
+class JwCache(Base):
+    __tablename__ = "jw_cache"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    fetched_at: Mapped[datetime]
+    payload: Mapped[Any] = mapped_column(JSON, nullable=True)
+
+
+class History(Base):
+    __tablename__ = "history"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime]
+    title_name: Mapped[str]
+    season: Mapped[int | None] = mapped_column(default=None)
+    size_bytes: Mapped[int] = mapped_column(default=0)
+    service_name: Mapped[str | None] = mapped_column(default=None)
+    actions_json: Mapped[Any] = mapped_column(JSON, nullable=True)
+    warnings_json: Mapped[Any] = mapped_column(JSON, nullable=True)
+
+
+class User(Base):
+    __tablename__ = "user"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str]
