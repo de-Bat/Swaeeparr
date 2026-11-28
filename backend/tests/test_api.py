@@ -76,6 +76,14 @@ def test_never_suggest_turns_into_keep(authed, seed):
     assert r.json()["verdict"] == "remove"
 
 
+def test_library_carries_never_suggest_flag(authed, seed):
+    uid = seed("Sure", subs=["he"])
+    row = authed.get(f"{API}/library").json()[0]
+    assert row["neverSuggest"] is False and row["userConfirmed"] is False
+    authed.post(f"{API}/units/{uid}/never-suggest", json={"value": True})
+    assert authed.get(f"{API}/library").json()[0]["neverSuggest"] is True
+
+
 def test_widget_counts_remove_only(authed, seed):
     seed("A", size=100, subs=["he"])
     seed("B", size=200, subs=["he"])

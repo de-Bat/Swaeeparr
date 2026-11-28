@@ -1,5 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, apiSend } from "../api";
 import { unitLabel, type CandidateUnit } from "../candidates/types";
@@ -12,7 +11,7 @@ import PageToolbar from "../layout/PageToolbar";
 import candStyles from "../candidates/Candidates.module.css";
 import styles from "./Pages.module.css";
 
-type LibraryUnit = CandidateUnit & { neverSuggest?: boolean };
+type LibraryUnit = CandidateUnit & { neverSuggest: boolean; userConfirmed: boolean };
 
 function Verdict({ verdict }: { verdict: string }) {
   return verdict === "not_candidate" ? <Badge>Not a candidate</Badge> : <VerdictPill verdict={verdict} />;
@@ -37,8 +36,7 @@ export default function Library() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const verdict = params.get("verdict") ?? "";
-  // The API does not echo the flag back, so remember what was toggled this session.
-  const [overrides, setOverrides] = useState<Record<number, boolean>>({});
+  const queryClient = useQueryClient();
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -58,10 +56,12 @@ export default function Library() {
   const never = useMutation({
     mutationFn: ({ unit, value }: { unit: LibraryUnit; value: boolean }) =>
       apiSend("POST", `/units/${unit.unitId}/never-suggest`, { value }),
-    onSuccess: (_d, { unit, value }) => setOverrides((o) => ({ ...o, [unit.unitId]: value })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["library"] }),
   });
 
-  const isNever = (u: LibraryUnit) => overrides[u.unitId] ?? u.neverSuggest ?? false;
+  // Server value, shown optimistically while the toggle request is in flight.
+  const isNever = (u: LibraryUnit) =>
+    never.isPending && never.variables.unit.unitId === u.unitId ? never.variables.value : u.neverSuggest;
   const toggle = (u: LibraryUnit) => (value: boolean) => never.mutate({ unit: u, value });
   const rows = units.data ?? [];
 

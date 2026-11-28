@@ -75,6 +75,8 @@ def unit_view(unit: Unit, title: Title, services: dict[str, ServiceSettings]) ->
         "checks": unit.checks_json or [],
         "verdict": unit.verdict,
         "reason": unit.reason,
+        "neverSuggest": unit.never_suggest,
+        "userConfirmed": unit.user_confirmed,
     }
 
 

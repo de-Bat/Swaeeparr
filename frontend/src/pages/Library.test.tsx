@@ -21,6 +21,8 @@ function unit(over: Record<string, unknown>) {
     checks: [],
     verdict: "keep",
     reason: "Not in Hebrew on any service",
+    neverSuggest: false,
+    userConfirmed: false,
     ...over,
   };
 }
@@ -97,6 +99,12 @@ describe("Library page", () => {
       expect(call).toBeTruthy();
       expect(JSON.parse(String(call?.[1]?.body))).toEqual({ value: true });
     });
+  });
+
+  it("checkbox reflects the server neverSuggest value", async () => {
+    mockApi([unit({ neverSuggest: true })]);
+    renderPage();
+    expect(await screen.findByRole("checkbox", { name: "Never suggest Alpha" })).toBeChecked();
   });
 
   it("renders cards on mobile", async () => {
