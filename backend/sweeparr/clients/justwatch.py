@@ -209,7 +209,8 @@ class JustWatchClient:
         ]
         if len(hits) != 1:
             return None
-        return hits[0] if _norm_title(original[hits[0].jw_id]) == _norm_title(title) else None
+        wanted, found = _norm_title(title), _norm_title(original[hits[0].jw_id])
+        return hits[0] if wanted and found and wanted == found else None
 
     def _service_map(self) -> dict[int, str]:
         with self._session_factory() as s:
@@ -224,8 +225,10 @@ class JustWatchClient:
         )
         node = data.get("node") or {}
         services = self._service_map()
-        # One Offer per (service, monetization); JustWatch lists one raw offer per presentation type.
-        groups: dict[tuple[str, str], dict[str, Any]] = {}
+        # One Offer per (service, monetization) for movies, per (service, monetization, season) for
+        # shows (quality must never be merged across seasons). JustWatch lists one raw offer per
+        # presentation type, merged here within a group.
+        groups: dict[tuple[str, str, int | None], dict[str, Any]] = {}
 
         def add(raw: dict, season: int | None) -> None:
             slug = services.get(raw["package"]["packageId"])
@@ -233,8 +236,8 @@ class JustWatchClient:
                 return
             monet = str(raw["monetizationType"]).upper()
             g = groups.setdefault(
-                (slug, monet),
-                {"res": None, "hdr": None, "subs": None, "url": None, "seasons": set()},
+                (slug, monet, season),
+                {"res": None, "hdr": None, "subs": None, "url": None},
             )
             res = _PRESENTATION.get(raw.get("presentationType"))
             if res is not None and (g["res"] is None or res > g["res"]):
@@ -252,12 +255,12 @@ class JustWatchClient:
                     if lang and lang not in g["subs"]:
                         g["subs"].append(lang)
             g["url"] = g["url"] or raw.get("standardWebURL")
-            if season is not None:
-                g["seasons"].add(season)
 
         if jw.kind == "series":
             for season in node.get("seasons") or []:
                 num = (season.get("content") or {}).get("seasonNumber")
+                if num is None:  # cannot attribute offers to a season: never guess
+                    continue
                 for raw in season.get("offers") or []:
                     add(raw, num)
         else:
@@ -272,9 +275,9 @@ class JustWatchClient:
                 hdr=g["hdr"],
                 subtitle_langs=g["subs"],
                 url=g["url"],
-                seasons=g["seasons"] if jw.kind == "series" else None,
+                seasons={season} if season is not None else None,
             )
-            for (slug, monet), g in groups.items()
+            for (slug, monet, season), g in groups.items()
         ]
 
     async def providers(self) -> list[tuple[int, str]]:

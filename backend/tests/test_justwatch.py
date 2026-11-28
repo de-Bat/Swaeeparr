@@ -16,7 +16,8 @@ from sweeparr.clients.justwatch import (
     slug_for_provider_name,
 )
 from sweeparr.db import get_session, init_db
-from sweeparr.domain import Res
+from sweeparr.domain import LocalMedia, Res, ServiceSettings, Verdict
+from sweeparr.rules import evaluate
 from sweeparr.http import UpstreamError
 from sweeparr.models import JwCache, Service
 from sweeparr.settings_store import seed_services
@@ -114,6 +115,16 @@ async def test_find_title_year_fallback_accepts_original_title_match(jw):
 
 
 @respx.mock
+async def test_find_fallback_rejects_empty_titles(jw):
+    mock_gql(_null_id_search(""))
+    assert await jw.find("movie", title="", year=2010) is None
+    mock_gql(_null_id_search(""))
+    assert await jw.find("movie", title="!!!", year=2010) is None  # normalises to ""
+    mock_gql(_null_id_search(None))
+    assert await jw.find("movie", title="Inception", year=2010) is None
+
+
+@respx.mock
 async def test_find_rejects_year_match_with_conflicting_tmdb_id(jw):
     mock_gql(load("justwatch_search_dune.json"))
     assert await jw.find("movie", tmdb_id=999999, title="Dune", year=2021) is None
@@ -178,13 +189,51 @@ async def test_offers_missing_subs_field_is_none(jw):
 
 
 @respx.mock
-async def test_offers_series_groups_seasons_per_service(jw):
+async def test_offers_series_emits_one_offer_per_season(jw):
     mock_gql(load("justwatch_offers_series_multi.json"))
-    offers = {o.service_id: o for o in await jw.offers(STRANGER)}
-    assert set(offers) == {"netflix", "hbo_max"}
-    assert offers["netflix"].seasons == {1, 2, 3, 4, 5}
-    assert offers["hbo_max"].seasons == {1, 2}
-    assert offers["netflix"].presentation == Res.HD
+    offers = await jw.offers(STRANGER)
+    by_service: dict[str, set[int]] = {}
+    for o in offers:
+        assert o.seasons is not None and len(o.seasons) == 1
+        by_service.setdefault(o.service_id, set()).update(o.seasons)
+    assert by_service == {"netflix": {1, 2, 3, 4, 5}, "hbo_max": {1, 2}}
+    assert len(offers) == 7
+    assert all(o.presentation == Res.HD for o in offers if o.service_id == "netflix")
+
+
+def _show_offers(*seasons):
+    """seasons: (number, [(presentationType, videoTechnology)...]) all Netflix FLATRATE."""
+    def raw(pt, tech):
+        return {
+            "monetizationType": "FLATRATE", "presentationType": pt, "standardWebURL": "http://nf/x",
+            "subtitleLanguages": [], "videoTechnology": tech,
+            "package": {"packageId": 8, "clearName": "Netflix", "technicalName": "netflix"},
+        }
+
+    return {"data": {"node": {"id": "ts1", "content": {"title": "x", "originalReleaseYear": 2016},
+        "seasons": [{"content": {"seasonNumber": n}, "offers": [raw(pt, t) for pt, t in offs]}
+                    for n, offs in seasons]}}}
+
+
+@respx.mock
+async def test_series_season_quality_is_not_merged_across_seasons(jw):
+    mock_gql(_show_offers((1, [("SD", [])]), (2, [("HD", ["DOLBY_VISION"])])))
+    offers = {next(iter(o.seasons)): o for o in await jw.offers(STRANGER)}
+    assert offers[1].presentation == Res.SD and offers[1].hdr is None
+    assert offers[2].presentation == Res.HD and offers[2].hdr is True
+
+
+@respx.mock
+async def test_series_s1_sd_s2_hd_local_hd_keeps_s1_removes_s2(jw):
+    mock_gql(_show_offers((1, [("SD", [])]), (2, [("HD", [])])))
+    offers = await jw.offers(STRANGER)
+    services = {"netflix": ServiceSettings("netflix", "Netflix", True, "yes", True)}
+    local = LocalMedia(Res.HD, False, 100, None)
+    s1 = evaluate(local, offers, services, season=1)
+    s2 = evaluate(local, offers, services, season=2)
+    assert s1.verdict == Verdict.KEEP
+    assert any(c.name == "quality" and c.confidence == "fail" for c in s1.checks)
+    assert s2.verdict == Verdict.REMOVE
 
 
 @respx.mock
