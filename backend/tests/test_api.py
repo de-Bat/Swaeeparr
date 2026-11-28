@@ -159,7 +159,7 @@ def test_services_get_put(authed):
 def test_general_settings_and_hook(authed, app):
     got = authed.get(f"{API}/settings/general").json()
     assert got == {
-        "scanTime": "03:00",
+        "scanTime": "03:30",
         "cacheTtlDays": 7,
         "throttleRate": 1.0,
         "addExclusion": False,

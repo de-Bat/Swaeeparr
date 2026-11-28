@@ -12,7 +12,7 @@ class CamelModel(BaseModel):
 
 
 class GeneralSettings(CamelModel):
-    scan_time: str = "03:00"
+    scan_time: str = "03:30"
     cache_ttl_days: int = 7
     throttle_rate: float = 1.0
     add_exclusion: bool = False
