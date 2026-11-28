@@ -1,0 +1,7 @@
+{"TotalRecordCount": 3, "Items": [
+ {"Id": "s1", "Name": "Stranger Things", "OriginalTitle": "Stranger Things", "ProductionYear": 2016, "Type": "Series",
+  "Status": "Ended", "ProviderIds": {"Tmdb": "66732", "Tvdb": "305288", "Imdb": "tt4574334"}},
+ {"Id": "s2", "Name": "Running Show", "ProductionYear": 2023, "Type": "Series", "Status": "Continuing",
+  "ProviderIds": {"Tvdb": "1"}},
+ {"Id": "s3", "Name": "Empty Show", "Type": "Series", "ProviderIds": {}}
+]}

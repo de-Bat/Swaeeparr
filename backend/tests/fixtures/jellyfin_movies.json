@@ -1,0 +1,14 @@
+{"TotalRecordCount": 2, "Items": [
+ {"Id": "m1", "Name": "Dune", "OriginalTitle": "Dune", "ProductionYear": 2021, "Type": "Movie",
+  "ProviderIds": {"Tmdb": "438631", "Imdb": "tt1160419"},
+  "MediaSources": [
+   {"Id": "a", "Size": 60000000000, "MediaStreams": [
+     {"Type": "Video", "Width": 3840, "VideoRange": "HDR", "VideoRangeType": "HDR10"},
+     {"Type": "Subtitle", "Language": "eng"},
+     {"Type": "Subtitle", "Language": "heb"}]},
+   {"Id": "b", "Size": 8000000000, "MediaStreams": [
+     {"Type": "Video", "Width": 1920, "VideoRange": "SDR", "VideoRangeType": "SDR"},
+     {"Type": "Subtitle", "Language": "eng"}]}]},
+ {"Id": "m2", "Name": "Old Film", "ProductionYear": 1999, "Type": "Movie", "ProviderIds": {},
+  "MediaSources": [{"Id": "c", "MediaStreams": [{"Type": "Video", "Width": 720, "VideoRange": "SDR"}]}]}
+]}

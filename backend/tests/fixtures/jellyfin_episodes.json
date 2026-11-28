@@ -1,0 +1,10 @@
+{"TotalRecordCount": 4, "Items": [
+ {"Id": "e1", "Type": "Episode", "SeriesId": "s1", "ParentIndexNumber": 1,
+  "MediaSources": [{"Size": 4000000000, "MediaStreams": [{"Type": "Video", "Width": 3840, "VideoRangeType": "DOVI"}]}]},
+ {"Id": "e2", "Type": "Episode", "SeriesId": "s1", "ParentIndexNumber": 1,
+  "MediaSources": [{"Size": 1000000000, "MediaStreams": [{"Type": "Video", "Width": 1920, "VideoRangeType": "SDR"}]}]},
+ {"Id": "e3", "Type": "Episode", "SeriesId": "s1", "ParentIndexNumber": 2,
+  "MediaSources": [{"Size": 2000000000, "MediaStreams": [{"Type": "Video", "Width": 1920, "VideoRangeType": "SDR"}]}]},
+ {"Id": "e4", "Type": "Episode", "SeriesId": "s2", "ParentIndexNumber": 1,
+  "MediaSources": [{"Size": 500, "MediaStreams": [{"Type": "Video", "Width": 1920, "VideoRangeType": "SDR"}]}]}
+]}
