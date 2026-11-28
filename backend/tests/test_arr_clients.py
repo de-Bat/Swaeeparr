@@ -1,0 +1,326 @@
+import copy
+import json
+
+import httpx
+import pytest
+import respx
+
+import sweeparr.http as http_mod
+from sweeparr.clients.bazarr import BazarrClient
+from sweeparr.clients.jellyseerr import JellyseerrClient
+from sweeparr.clients.radarr import RadarrClient
+from sweeparr.clients.sonarr import SonarrClient
+from sweeparr.http import UpstreamError
+
+RADARR = "http://radarr.local:7878"
+SONARR = "http://sonarr.local:8989"
+SEERR = "http://seerr.local:5055"
+BAZARR = "http://bazarr.local:6767"
+
+
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch):
+    async def fake(_):
+        pass
+
+    monkeypatch.setattr(http_mod, "_sleep", fake)
+
+
+@pytest.fixture
+async def http():
+    async with httpx.AsyncClient() as c:
+        yield c
+
+
+def body(call):
+    return json.loads(call.request.content)
+
+
+def mock_radarr(files=()):
+    editor = respx.put(RADARR + "/api/v3/movie/editor").mock(
+        return_value=httpx.Response(202, json=[])
+    )
+    respx.get(RADARR + "/api/v3/movie/5").mock(
+        return_value=httpx.Response(
+            200, json={"id": 5, "tmdbId": 438631, "title": "Dune", "year": 2021}
+        )
+    )
+    mf = respx.get(RADARR + "/api/v3/moviefile", params={"movieId": "5"}).mock(
+        return_value=httpx.Response(200, json=[{"id": i} for i in files])
+    )
+    dels = {
+        i: respx.delete(RADARR + f"/api/v3/moviefile/{i}").mock(return_value=httpx.Response(200))
+        for i in files
+    }
+    excl = respx.post(RADARR + "/api/v3/exclusions").mock(return_value=httpx.Response(201, json={}))
+    return editor, mf, dels, excl
+
+
+@respx.mock
+async def test_radarr_test_and_movies_by_tmdb(http):
+    rd = RadarrClient(http, RADARR + "/", "KEY")
+    s = respx.get(RADARR + "/api/v3/system/status").mock(
+        return_value=httpx.Response(200, json={"version": "5.2.0"})
+    )
+    assert await rd.test() == "5.2.0"
+    assert s.calls[0].request.headers["X-Api-Key"] == "KEY"
+    respx.get(RADARR + "/api/v3/movie").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"id": 1, "tmdbId": 10, "hasFile": True},
+                {"id": 2, "tmdbId": 20, "hasFile": False},
+                {"id": 3, "tmdbId": 30},
+            ],
+        )
+    )
+    assert await rd.movies_by_tmdb() == {10: 1}
+
+
+@respx.mock
+async def test_radarr_unmonitor_then_delete_files(http):
+    editor, _, dels, excl = mock_radarr(files=[11, 12])
+    order = []
+
+    def rec(name):
+        def handler(request):
+            order.append(name)
+            return httpx.Response(200, json=[])
+
+        return handler
+
+    editor.side_effect = rec("unmonitor")
+    for i, route in dels.items():
+        route.side_effect = rec(f"del{i}")
+    actions = await RadarrClient(http, RADARR, "K").delete_files_and_unmonitor(
+        5, add_exclusion=False
+    )
+    assert order == ["unmonitor", "del11", "del12"]
+    assert body(editor.calls[0]) == {"movieIds": [5], "monitored": False}
+    assert actions == ["Radarr: unmonitored", "Radarr: deleted 2 file(s)"]
+    assert not excl.called
+
+
+@respx.mock
+async def test_radarr_exclusion_only_when_enabled(http):
+    _, _, _, excl = mock_radarr(files=[11])
+    actions = await RadarrClient(http, RADARR, "K").delete_files_and_unmonitor(
+        5, add_exclusion=True
+    )
+    assert body(excl.calls[0]) == {"tmdbId": 438631, "movieTitle": "Dune", "movieYear": 2021}
+    assert actions[-1] == "Radarr: added import exclusion"
+
+
+@respx.mock
+async def test_radarr_no_files_still_unmonitors(http):
+    editor, _, _, _ = mock_radarr(files=[])
+    actions = await RadarrClient(http, RADARR, "K").delete_files_and_unmonitor(
+        5, add_exclusion=False
+    )
+    assert editor.called
+    assert actions == ["Radarr: unmonitored", "Radarr: no files to delete"]
+
+
+@respx.mock
+async def test_radarr_unmonitor_failure_deletes_nothing(http):
+    editor, mf, dels, excl = mock_radarr(files=[11])
+    editor.mock(return_value=httpx.Response(400, text="bad"))
+    with pytest.raises(UpstreamError):
+        await RadarrClient(http, RADARR, "K").delete_files_and_unmonitor(5, add_exclusion=True)
+    assert not mf.called and not dels[11].called and not excl.called
+
+
+SERIES = {
+    "id": 7,
+    "tvdbId": 305288,
+    "title": "Stranger Things",
+    "monitored": True,
+    "seasons": [
+        {"seasonNumber": 0, "monitored": False},
+        {"seasonNumber": 1, "monitored": True},
+        {"seasonNumber": 2, "monitored": True},
+    ],
+}
+
+
+def mock_sonarr():
+    respx.get(SONARR + "/api/v3/series/7").mock(
+        return_value=httpx.Response(200, json=copy.deepcopy(SERIES))
+    )
+    put = respx.put(SONARR + "/api/v3/series/7").mock(return_value=httpx.Response(202, json={}))
+    respx.get(SONARR + "/api/v3/episode", params={"seriesId": "7", "seasonNumber": "1"}).mock(
+        return_value=httpx.Response(200, json=[{"id": 101}, {"id": 102}])
+    )
+    mon = respx.put(SONARR + "/api/v3/episode/monitor").mock(
+        return_value=httpx.Response(202, json=[])
+    )
+    files = respx.get(SONARR + "/api/v3/episodefile", params={"seriesId": "7"}).mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"id": 1, "seasonNumber": 1},
+                {"id": 2, "seasonNumber": 1},
+                {"id": 3, "seasonNumber": 2},
+            ],
+        )
+    )
+    bulk = respx.delete(SONARR + "/api/v3/episodefile/bulk").mock(
+        return_value=httpx.Response(200, json={})
+    )
+    excl = respx.post(SONARR + "/api/v3/importlistexclusion").mock(
+        return_value=httpx.Response(201, json={})
+    )
+    return put, mon, files, bulk, excl
+
+
+@respx.mock
+async def test_sonarr_test_and_series_by_tvdb(http):
+    sn = SonarrClient(http, SONARR, "KEY")
+    respx.get(SONARR + "/api/v3/system/status").mock(
+        return_value=httpx.Response(200, json={"version": "4.0.1"})
+    )
+    assert await sn.test() == "4.0.1"
+    respx.get(SONARR + "/api/v3/series").mock(
+        return_value=httpx.Response(200, json=[{"id": 7, "tvdbId": 305288}, {"id": 8}])
+    )
+    assert await sn.series_by_tvdb() == {305288: 7}
+
+
+@respx.mock
+async def test_sonarr_delete_season_keeps_series_monitored(http):
+    put, mon, _, bulk, excl = mock_sonarr()
+    actions = await SonarrClient(http, SONARR, "K").delete_season(7, 1)
+    sent = body(put.calls[0])
+    assert sent["monitored"] is True
+    assert {s["seasonNumber"]: s["monitored"] for s in sent["seasons"]} == {
+        0: False,
+        1: False,
+        2: True,
+    }
+    assert body(mon.calls[0]) == {"episodeIds": [101, 102], "monitored": False}
+    assert body(bulk.calls[0]) == {"episodeFileIds": [1, 2]}
+    assert not excl.called
+    assert actions == ["Sonarr: unmonitored season 1", "Sonarr: deleted 2 file(s)"]
+
+
+@respx.mock
+async def test_sonarr_delete_season_no_files_skips_delete(http):
+    _, mon, files, bulk, _ = mock_sonarr()
+    files.mock(return_value=httpx.Response(200, json=[{"id": 3, "seasonNumber": 2}]))
+    actions = await SonarrClient(http, SONARR, "K").delete_season(7, 1)
+    assert mon.called and not bulk.called
+    assert actions[-1] == "Sonarr: no files to delete"
+
+
+@respx.mock
+async def test_sonarr_unmonitor_failure_deletes_nothing(http):
+    put, _, files, bulk, _ = mock_sonarr()
+    put.mock(return_value=httpx.Response(400, text="bad"))
+    with pytest.raises(UpstreamError):
+        await SonarrClient(http, SONARR, "K").delete_season(7, 1)
+    assert not files.called and not bulk.called
+
+
+@respx.mock
+async def test_sonarr_delete_series_with_exclusion(http):
+    put, _, _, bulk, excl = mock_sonarr()
+    actions = await SonarrClient(http, SONARR, "K").delete_series(7, add_exclusion=True)
+    sent = body(put.calls[0])
+    assert sent["monitored"] is False and all(not s["monitored"] for s in sent["seasons"])
+    assert body(bulk.calls[0]) == {"episodeFileIds": [1, 2, 3]}
+    assert body(excl.calls[0]) == {"tvdbId": 305288, "title": "Stranger Things"}
+    assert actions == [
+        "Sonarr: unmonitored series",
+        "Sonarr: deleted 3 file(s)",
+        "Sonarr: added import exclusion",
+    ]
+
+
+@respx.mock
+async def test_sonarr_delete_series_without_exclusion(http):
+    _, _, _, _, excl = mock_sonarr()
+    await SonarrClient(http, SONARR, "K").delete_series(7, add_exclusion=False)
+    assert not excl.called
+
+
+@respx.mock
+async def test_jellyseerr_clear_request(http):
+    js = JellyseerrClient(http, SEERR, "KEY")
+    respx.get(SEERR + "/api/v1/movie/10").mock(
+        return_value=httpx.Response(200, json={"id": 10, "mediaInfo": {"id": 55}})
+    )
+    d = respx.delete(SEERR + "/api/v1/media/55").mock(return_value=httpx.Response(204))
+    assert await js.clear_request("movie", 10) is True
+    assert d.calls[0].request.headers["X-Api-Key"] == "KEY"
+    respx.get(SEERR + "/api/v1/tv/20").mock(
+        return_value=httpx.Response(200, json={"id": 20, "mediaInfo": {"id": 56}})
+    )
+    respx.delete(SEERR + "/api/v1/media/56").mock(return_value=httpx.Response(204))
+    assert await js.clear_request("series", 20) is True
+
+
+@respx.mock
+async def test_jellyseerr_clear_request_missing_returns_false(http):
+    js = JellyseerrClient(http, SEERR, "K")
+    respx.get(SEERR + "/api/v1/movie/10").mock(return_value=httpx.Response(200, json={"id": 10}))
+    d = respx.delete(url__regex=SEERR + r"/api/v1/media/.*").mock(return_value=httpx.Response(204))
+    assert await js.clear_request("movie", 10) is False
+    respx.get(SEERR + "/api/v1/movie/11").mock(return_value=httpx.Response(404, text="nf"))
+    assert await js.clear_request("movie", 11) is False
+    assert not d.called
+
+
+@respx.mock
+async def test_jellyseerr_errors_raise(http):
+    js = JellyseerrClient(http, SEERR, "K")
+    respx.get(SEERR + "/api/v1/movie/10").mock(
+        return_value=httpx.Response(200, json={"mediaInfo": {"id": 55}})
+    )
+    respx.delete(SEERR + "/api/v1/media/55").mock(return_value=httpx.Response(403, text="no"))
+    with pytest.raises(UpstreamError) as e:
+        await js.clear_request("movie", 10)
+    assert e.value.status == 403
+    respx.get(SEERR + "/api/v1/status").mock(
+        return_value=httpx.Response(200, json={"version": "2.0.0"})
+    )
+    assert await js.test() == "2.0.0"
+
+
+@respx.mock
+async def test_bazarr_has_subs(http):
+    bz = BazarrClient(http, BAZARR, "KEY")
+    m = respx.get(BAZARR + "/api/movies", params={"radarrid[]": "5"}).mock(
+        return_value=httpx.Response(
+            200, json={"data": [{"subtitles": [{"code2": "he", "path": "/x.srt"}]}]}
+        )
+    )
+    assert await bz.has_subs("movie", 5) is True
+    assert m.calls[0].request.headers["X-API-KEY"] == "KEY"
+    m.mock(return_value=httpx.Response(200, json={"data": [{"subtitles": [{"code2": "en"}]}]}))
+    assert await bz.has_subs("movie", 5) is False
+    e = respx.get(BAZARR + "/api/episodes", params={"seriesid[]": "7"}).mock(
+        return_value=httpx.Response(
+            200, json={"data": [{"subtitles": [{"code2": "he"}]}, {"subtitles": []}]}
+        )
+    )
+    assert await bz.has_subs("series", 7) is False
+    e.mock(return_value=httpx.Response(200, json={"data": [{"subtitles": [{"code2": "he"}]}]}))
+    assert await bz.has_subs("series", 7) is True
+
+
+@respx.mock
+async def test_bazarr_has_subs_none_on_error_or_unknown_shape(http):
+    bz = BazarrClient(http, BAZARR, "K")
+    m = respx.get(BAZARR + "/api/movies").mock(return_value=httpx.Response(500))
+    assert await bz.has_subs("movie", 5) is None
+    for resp in (
+        httpx.Response(401, text="no"),
+        httpx.Response(200, json={"weird": 1}),
+        httpx.Response(200, json={"data": []}),
+        httpx.Response(200, json={"data": [{"nosubs": 1}]}),
+        httpx.Response(200, text="<html>"),
+    ):
+        m.mock(return_value=resp)
+        assert await bz.has_subs("movie", 5) is None
+    m.mock(side_effect=httpx.ConnectError("down"))
+    assert await bz.has_subs("movie", 5) is None
