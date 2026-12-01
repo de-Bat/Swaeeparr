@@ -16,6 +16,7 @@ class ServiceSettings:
     subscribed: bool
     hebrew_default: Literal["yes", "usually", "unknown"]
     uhd_implies_hdr: bool
+    show_badge: bool = False
 
 
 class Res(IntEnum):

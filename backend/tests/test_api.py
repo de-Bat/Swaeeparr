@@ -4,6 +4,7 @@ from datetime import datetime
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from sweeparr import scan
 from sweeparr.api import deps, system
@@ -11,7 +12,7 @@ from sweeparr.clients.justwatch import JWTitle
 from sweeparr.db import get_session
 from sweeparr.domain import Res, offer_from_json
 from sweeparr.http import UpstreamError
-from sweeparr.models import History, Unit
+from sweeparr.models import History, Service, Unit
 from sweeparr.scan import Clients
 from sweeparr.settings_store import SettingsStore
 
@@ -293,3 +294,47 @@ def test_build_clients_requires_jellyfin(client):
         with pytest.raises(HTTPException) as e:
             deps.build_clients(SettingsStore(s), httpx.AsyncClient())
     assert e.value.status_code == 409
+
+
+def _add_offer(uid, service, presentation=Res.HD, monetization="FLATRATE", url="http://x"):
+    from sweeparr.domain import Offer, offer_to_json
+
+    with get_session() as s:
+        u = s.get(Unit, uid)
+        u.offers_json = [*u.offers_json, offer_to_json(Offer(service, monetization, presentation, None, None, url, None))]
+        s.commit()
+
+
+def test_badges_only_for_shown_services(authed, seed):
+    uid = seed("Movie", subs=["he"])  # netflix offer (badge shown by default)
+    _add_offer(uid, "prime_video")  # badge hidden by default
+    row = authed.get(f"{API}/library").json()[0]
+    assert row["badges"] == [{"service": "Netflix", "presentation": "HD", "url": "http://nf/x"}]
+
+
+def test_badges_ignore_subscription_and_pick_best(authed, seed):
+    uid = seed("Movie", subs=["he"])
+    with get_session() as s:
+        for svc in s.scalars(select(Service)):
+            svc.subscribed = False
+        s.commit()
+    _add_offer(uid, "netflix", Res.UHD, url="http://nf/4k")
+    _add_offer(uid, "disney_plus", None, monetization="RENT")  # not flatrate
+    _add_offer(uid, "disney_plus", None, url="http://d/x")
+    badges = authed.get(f"{API}/library").json()[0]["badges"]
+    assert badges == [
+        {"service": "Disney+", "presentation": None, "url": "http://d/x"},
+        {"service": "Netflix", "presentation": "UHD", "url": "http://nf/4k"},
+    ]
+
+
+def test_services_put_show_badge(authed):
+    rows = authed.get(f"{API}/settings/services").json()
+    by = {r["providerId"]: r["showBadge"] for r in rows}
+    assert by["netflix"] is True and by["prime_video"] is False
+    for r in rows:
+        if r["providerId"] == "prime_video":
+            r["showBadge"] = True
+    assert authed.put(f"{API}/settings/services", json=rows).status_code == 200
+    again = authed.get(f"{API}/settings/services").json()
+    assert next(r for r in again if r["providerId"] == "prime_video")["showBadge"] is True

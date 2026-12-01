@@ -81,6 +81,7 @@ class ServiceView(CamelModel):
     subscribed: bool
     hebrew_default: str
     uhd_implies_hdr: bool
+    show_badge: bool
 
 
 @router.get("/services")
@@ -92,6 +93,7 @@ async def get_services(db: Session = Depends(get_db)) -> list[ServiceView]:
             subscribed=s.subscribed,
             hebrew_default=s.hebrew_default,
             uhd_implies_hdr=s.uhd_implies_hdr,
+            show_badge=s.show_badge,
         )
         for s in SettingsStore(db).services()
     ]
@@ -111,6 +113,7 @@ async def put_services(
         row.subscribed = item.subscribed
         row.hebrew_default = item.hebrew_default
         row.uhd_implies_hdr = item.uhd_implies_hdr
+        row.show_badge = item.show_badge
     db.commit()
     return await get_services(db)
 

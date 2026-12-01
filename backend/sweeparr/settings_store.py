@@ -72,6 +72,7 @@ class SettingsStore:
                 subscribed=r.subscribed,
                 hebrew_default=r.hebrew_default,  # type: ignore[arg-type]
                 uhd_implies_hdr=r.uhd_implies_hdr,
+                show_badge=r.show_badge,
             )
             for r in rows
         ]

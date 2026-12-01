@@ -12,6 +12,7 @@ from sweeparr.api.schemas import CamelModel, load_general
 from sweeparr.deleter import DeleteRequest, delete_items
 from sweeparr.db import get_session
 from sweeparr.domain import (
+    Offer,
     Res,
     ServiceSettings,
     Verdict,
@@ -57,6 +58,31 @@ def _offer_view(unit: Unit, title: Title, services: dict[str, ServiceSettings]) 
     }
 
 
+def badges_for_unit(unit: Unit, services: dict[str, ServiceSettings]) -> list[dict]:
+    """Informational streaming badges: FLATRATE offers on services with show_badge, best per service."""
+    best: dict[str, Offer] = {}
+    for raw in unit.offers_json or []:
+        o = offer_from_json(raw)
+        svc = services.get(o.service_id)
+        if o.monetization != "FLATRATE" or svc is None or not svc.show_badge:
+            continue
+        cur = best.get(o.service_id)
+        if cur is None or _pres_rank(o) > _pres_rank(cur):
+            best[o.service_id] = o
+    return [
+        {
+            "service": services[sid].name,
+            "presentation": None if o.presentation is None else Res(o.presentation).name,
+            "url": o.url,
+        }
+        for sid, o in sorted(best.items(), key=lambda kv: services[kv[0]].name.casefold())
+    ]
+
+
+def _pres_rank(o: Offer) -> int:
+    return -1 if o.presentation is None else int(o.presentation)
+
+
 def unit_view(unit: Unit, title: Title, services: dict[str, ServiceSettings]) -> dict:
     local = local_from_json(unit.local_json) if unit.local_json else None
     return {
@@ -72,6 +98,7 @@ def unit_view(unit: Unit, title: Title, services: dict[str, ServiceSettings]) ->
         if local is None
         else {"res": local.res.name, "hdr": local.hdr, "hebrewSubs": local.local_hebrew_subs},
         "offer": _offer_view(unit, title, services),
+        "badges": badges_for_unit(unit, services),
         "checks": unit.checks_json or [],
         "verdict": unit.verdict,
         "reason": unit.reason,
