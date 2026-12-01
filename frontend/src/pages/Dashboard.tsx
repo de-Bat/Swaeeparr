@@ -9,12 +9,14 @@ import styles from "../dashboard/Dashboard.module.css";
 import ToolCard from "../dashboard/ToolCard";
 import type { DashboardData } from "../dashboard/types";
 import { formatGB } from "../format";
+import { useIsMobile } from "../hooks/useIsMobile";
 import PageToolbar from "../layout/PageToolbar";
 
 const SOURCE_LABEL: Record<string, string> = { streaming: "Streaming", duplicates: "Duplicate", subtitles: "Subtitles" };
 const sourceLabel = (s: string) => SOURCE_LABEL[s] ?? s;
 
 export default function Dashboard() {
+  const mobile = useIsMobile();
   const queryClient = useQueryClient();
   const { toasts, push, dismiss } = useToasts();
   const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => apiGet<DashboardData>("/dashboard") });
@@ -103,6 +105,26 @@ export default function Dashboard() {
             {d.items.length === 0 ? (
               <p>Nothing to reclaim right now.</p>
             ) : (
+              mobile ? (
+                <ul className={styles.stack}>
+                  {d.items.map((r) => (
+                    <li key={r.titleId} className={styles.stackRow}>
+                      <div>
+                        <span className={candStyles.titleText}>{r.title}</span>
+                        {r.year != null && <span className={candStyles.muted}> ({r.year})</span>}
+                        {r.season != null && <span className={candStyles.muted}> Season {r.season}</span>}
+                        <span className={styles.stackSize}>{formatGB(r.sizeBytes)} GB</span>
+                      </div>
+                      <span className={styles.sources}>
+                        {r.sources.map((s) => (
+                          <Badge key={s}>{sourceLabel(s)}</Badge>
+                        ))}
+                        <StreamBadges badges={r.badges} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
               <table className={candStyles.table}>
                 <thead>
                   <tr>
@@ -135,6 +157,7 @@ export default function Dashboard() {
                   ))}
                 </tbody>
               </table>
+              )
             )}
           </>
         )}

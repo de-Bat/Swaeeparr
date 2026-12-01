@@ -73,6 +73,16 @@ export default function ToolCard({ tool, busy, onRun, onToggleJob }: Props) {
               </button>
               {menu && (
                 <div role="menu" className={styles.menu}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(false);
+                      onRun(tool.id);
+                    }}
+                  >
+                    All enabled jobs
+                  </button>
                   {runnable.map((j) => (
                     <button
                       key={j.id}
@@ -94,7 +104,7 @@ export default function ToolCard({ tool, busy, onRun, onToggleJob }: Props) {
               type="button"
               className={candStyles.btn}
               disabled={busy || runnable.length === 0}
-              onClick={() => onRun(tool.id)}
+              onClick={() => onRun(tool.id, runnable[0]?.id)}
             >
               Run now
             </button>

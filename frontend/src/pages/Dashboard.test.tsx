@@ -84,7 +84,7 @@ describe("Dashboard", () => {
     await userEvent.click(await screen.findByRole("button", { name: /run now/i }));
     expect(await screen.findByText(/Started/)).toBeInTheDocument();
     const [, init] = calls(fn, "POST", "/tools/cleanuparr/run")[0];
-    expect(JSON.parse(String(init?.body))).toEqual({});
+    expect(JSON.parse(String(init?.body))).toEqual({ jobId: "all" });
   });
 
   it("combined list shows one row per title with source badges", async () => {
