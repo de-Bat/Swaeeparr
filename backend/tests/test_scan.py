@@ -449,6 +449,43 @@ async def test_keep_by_user_survives_rescan(sf):
     assert (rows["b"].keep, rows["b"].keep_by_user) == (True, True)
 
 
+async def test_vanished_user_keep_reruns_suggest_keep(sf):
+    t = jf_movie()
+    t.copies = [_copy("a", "/m/Dune/a.mkv"), _copy("b", "/m/Dune/b.mkv", size=9)]
+    c = sub_clients([t], enabled=False)
+    c.radarr = FakeRadarr({100: 11}, {100: {"file_path": "/x/Dune/a.mkv"}})
+    await run_scan(sf, c)
+    with sf() as s:
+        rows = {r.jellyfin_item_id: r for r in s.scalars(select(Copy))}
+        rows["b"].keep, rows["b"].keep_by_user = True, True
+        rows["a"].keep, rows["a"].keep_by_user = False, True
+        s.commit()
+    t.copies = [_copy("a", "/m/Dune/a.mkv"), _copy("c", "/m/Dune/c.mkv", size=7)]  # b vanished
+    await run_scan(sf, c)
+    with sf() as s:
+        rows = {r.jellyfin_item_id: r for r in s.scalars(select(Copy))}
+    assert [k for k, r in rows.items() if r.keep] == ["c"]  # largest wins; exactly one kept
+    assert not any(r.keep_by_user for r in rows.values())
+
+
+async def test_new_copy_does_not_steal_user_keep(sf):
+    t = jf_movie()
+    t.copies = [_copy("a", "/m/Dune/a.mkv"), _copy("b", "/m/Dune/b.mkv")]
+    c = sub_clients([t], enabled=False)
+    c.radarr = FakeRadarr({100: 11}, {100: {"file_path": "/x/Dune/a.mkv"}})
+    await run_scan(sf, c)
+    with sf() as s:
+        rows = {r.jellyfin_item_id: r for r in s.scalars(select(Copy))}
+        rows["b"].keep, rows["b"].keep_by_user = True, True
+        rows["a"].keep, rows["a"].keep_by_user = False, True
+        s.commit()
+    t.copies.append(_copy("c", "/m/Dune/c.mkv", size=99))
+    await run_scan(sf, c)
+    with sf() as s:
+        rows = {r.jellyfin_item_id: r for r in s.scalars(select(Copy))}
+    assert [k for k, r in rows.items() if r.keep] == ["b"]
+
+
 async def test_subtitle_rule_skips_never_suggest(sf):
     c = sub_clients([jf_movie()])
     await run_scan(sf, c)

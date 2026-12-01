@@ -142,13 +142,15 @@ def _sync_copies(session, title_id: int, t: JfTitle, radarr_path: str | None) ->
         )
         for ci in t.copies
     ]
-    suggested = suggest_keep(rows)
-    for r in rows:
-        if r.jellyfin_item_id in chosen:
-            r.keep, r.keep_by_user = chosen[r.jellyfin_item_id][0], True
-        else:
+    user_kept = next((r for r in rows if chosen.get(r.jellyfin_item_id, (False,))[0]), None)
+    if user_kept is not None:  # the user's choice still exists: exactly that copy is kept
+        for r in rows:
+            r.keep, r.keep_by_user = r is user_kept, r.jellyfin_item_id in chosen
+    else:  # no choice, or the chosen copy vanished: re-suggest for the whole group
+        suggested = suggest_keep(rows)
+        for r in rows:
             r.keep, r.keep_by_user = r is suggested, False
-        session.add(r)
+    session.add_all(rows)
 
 
 async def _fetch_offers(clients: Clients, t: JfTitle) -> list[Offer]:

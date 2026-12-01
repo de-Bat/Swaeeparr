@@ -1,9 +1,11 @@
-"""Delete service: the only code path that removes owner files (via Radarr/Sonarr).
+"""Delete service: the only code path that removes owner files (via Radarr/Sonarr, or Jellyfin
+for untracked duplicate copies).
 
 Never deletes on a guess: every item is re-checked against fresh streaming data first.
 """
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import Literal
 
@@ -13,7 +15,8 @@ from sweeparr import scan
 from sweeparr.clients._base import PartialDeleteError
 from sweeparr.domain import Evaluation, Offer, Verdict, local_from_json
 from sweeparr.http import UpstreamError
-from sweeparr.models import History, Title, Unit
+from sweeparr.duplicates import deletable
+from sweeparr.models import Copy, History, Title, Unit
 from sweeparr.rules import NEVER_SUGGEST, STREAMING_RULE, SUBTITLE_RULE
 
 SUBTITLE_SERVICE_NAME = "No Hebrew subtitles"
@@ -148,8 +151,9 @@ class _Batch:
             return "not managed by Sonarr"
         return None if self.clients.sonarr is not None else "Sonarr is not configured"
 
-    def record(self, t: Title, season, size, service, actions, warnings) -> int:
+    def record(self, t: Title, season, size, service, actions, warnings, kind="delete") -> int:
         row = History(
+            kind=kind,
             at=scan._now(),
             title_name=t.name,
             season=season,
@@ -332,5 +336,126 @@ async def delete_items(
                 await batch.delete_unit(uid)
             for tid in whole:
                 await batch.delete_whole_series(tid, by_title.get(tid, []))
+            await batch.refresh_jellyfin()
+            return batch.outcomes
+
+
+NO_JELLYFIN_RIGHTS = "enable deletion for the Sweeparr user in Jellyfin"
+
+
+def _basename(path: str) -> str:
+    return re.split(r"[\\/]", path.rstrip("\\/"))[-1]
+
+
+class _CopyBatch:
+    """Deletes untracked duplicate copies through Jellyfin, each re-checked on fresh data."""
+
+    def __init__(self, batch: _Batch):
+        self.batch, self.session, self.clients = batch, batch.session, batch.clients
+        self._can_delete: bool | None = None
+        self._can_delete_known = False
+
+    async def can_delete(self) -> bool:
+        """Jellyfin deletion right, asked once per batch. Unknown (None) counts as no."""
+        if not self._can_delete_known:
+            try:
+                self._can_delete = await self.clients.jellyfin.can_delete()
+            except Exception:  # read-only step: unknown = keep
+                self._can_delete = None
+            self._can_delete_known = True
+        return self._can_delete is True
+
+    async def fresh_group(self, t: Title, kept_item_id: str) -> list[Copy] | str:
+        """The title's copies rebuilt from fresh Jellyfin + Radarr data, or why not."""
+        c = self.clients
+        if c.radarr is None:
+            return "Radarr is not configured"
+        try:
+            item = await c.jellyfin.movie_item(t.jellyfin_id)
+            if item is None:
+                return "could not re-check: movie not found in Jellyfin"
+            info = await c.radarr.movies_info()
+        except Exception as exc:  # read-only step: any failure skips this copy, never the batch
+            return f"could not re-check: {_describe(exc)}"
+        rmovie = info.get(t.tmdb_id) if t.tmdb_id is not None else None
+        radarr_path = rmovie.file_path if rmovie else None
+        return [
+            Copy(
+                title_id=t.id,
+                jellyfin_item_id=ci.item_id,
+                path=ci.path,
+                res=int(ci.res),
+                hdr=ci.hdr,
+                hebrew_subs=ci.hebrew_subs,
+                size_bytes=ci.size_bytes,
+                tracked=scan._same_file(ci.path, radarr_path),
+                keep=bool(kept_item_id) and ci.item_id == kept_item_id,
+            )
+            for ci in item.copies
+        ]
+
+    async def delete_copy(self, copy_id: int) -> None:
+        b = self.batch
+        row = self.session.get(Copy, copy_id)
+        if row is None:
+            b.add(None, 0, "skipped", "copy not found (rescanned?)")
+            return
+        t = self.session.get(Title, row.title_id)
+        if t is None or not t.jellyfin_id:
+            b.add(None, row.title_id, "skipped", "title not found")
+            return
+        if not row.jellyfin_item_id:
+            b.add(None, t.id, "skipped", "copy has no Jellyfin id")
+            return
+        if row.jellyfin_item_id == t.jellyfin_id:  # deleting the movie item removes every version
+            b.add(None, t.id, "skipped", "copy is Jellyfin's main movie item; delete it manually")
+            return
+        stored = list(self.session.scalars(select(Copy).where(Copy.title_id == t.id)))
+        kept = next((c for c in stored if c.keep), None)
+        group = await self.fresh_group(t, kept.jellyfin_item_id if kept else "")
+        if isinstance(group, str):
+            b.add(None, t.id, "skipped", group)
+            return
+        target = next((c for c in group if c.jellyfin_item_id == row.jellyfin_item_id), None)
+        if target is None:
+            b.add(None, t.id, "skipped", "copy no longer present in Jellyfin")
+            return
+        if scan._normalise(target.path) != scan._normalise(row.path):
+            b.add(None, t.id, "skipped", "copy changed since the last scan; rescan first")
+            return
+        if any(c.keep for c in group):
+            reason = deletable(target, group)
+        else:  # never delete a copy while the one meant to stay is unaccounted for
+            reason = "kept copy no longer present"
+        if reason is not None:
+            b.add(None, t.id, "skipped", reason)
+            return
+        if not await self.can_delete():
+            b.add(None, t.id, "skipped", NO_JELLYFIN_RIGHTS)
+            return
+        try:
+            await self.clients.jellyfin.delete_item(target.jellyfin_item_id)
+        except Exception as exc:
+            b.add(None, t.id, "failed", _describe(exc))
+            return
+        size = target.size_bytes
+        hid = b.record(
+            t, None, size, None, [f"Jellyfin: deleted {_basename(target.path)}"], [],
+            kind="duplicate_delete",
+        )
+        self.session.delete(row)
+        self.session.commit()
+        o = b.add(None, t.id, "deleted", "deleted", size)
+        b.history_ids[id(o)] = hid
+
+
+async def delete_copies(session_factory, clients: scan.Clients, copy_ids: list[int]) -> list[DeleteOutcome]:
+    """Delete untracked duplicate copies via Jellyfin. Waits for any running scan."""
+    async with scan._scan_lock:
+        with session_factory() as session:
+            batch = _Batch(session, clients, add_exclusion=False)
+            copies = _CopyBatch(batch)
+            for cid in dict.fromkeys(copy_ids):
+                await copies.delete_copy(cid)
             await batch.refresh_jellyfin()
             return batch.outcomes
