@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { calls, json, stubFetch, wrap } from "../../test/render";
@@ -12,11 +12,18 @@ const general = {
   authMethod: "forms",
   localBypass: false,
   allowedHosts: [],
+  subtitleRuleEnabled: false,
+  subtitleRuleDays: 30,
+  mediaPathMappings: [],
 };
 const WARNING = "Anyone who can reach Sweeparr can delete files.";
 
 function server(putResponse?: Response) {
   return stubFetch((u, i) => {
+    if (u.endsWith("/settings/general/media-paths/test") && i?.method === "POST") {
+      const rows = JSON.parse(String(i.body)) as { jellyfinPrefix: string; localPrefix: string }[];
+      return json(rows.map((r) => ({ ...r, ok: r.localPrefix === "/media/movies", message: r.localPrefix === "/media/movies" ? "OK" : "Not mounted" })));
+    }
     if (u.endsWith("/settings/general/apikey/regenerate") && i?.method === "POST")
       return json({ apiKey: "newkey456" });
     if (u.endsWith("/settings/general/apikey")) return json({ apiKey: "abc123" });
@@ -130,5 +137,37 @@ describe("General settings", () => {
     await userEvent.selectOptions(screen.getByLabelText("Theme"), "light");
     expect(localStorage.getItem("theme")).toBe("light");
     expect(document.documentElement.dataset.theme).toBe("light");
+  });
+
+  it("media path mappings add, test and save", async () => {
+    const fn = server();
+    wrap(<General />);
+    await loaded();
+    const set = screen.getByRole("group", { name: "Media path mappings" });
+    expect(
+      within(set).getByText(
+        "Mount your movies folder into the Sweeparr container and map Jellyfin's path to it. Needed to delete duplicate copies.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(set).getByRole("button", { name: "Test" })).toBeDisabled();
+    await userEvent.click(within(set).getByRole("button", { name: "Add mapping" }));
+    await userEvent.type(within(set).getByLabelText("Jellyfin path prefix 1"), "/data/movies");
+    await userEvent.type(within(set).getByLabelText("Path inside Sweeparr 1"), "/media/movies");
+    await userEvent.click(within(set).getByRole("button", { name: "Add mapping" }));
+    await userEvent.type(within(set).getByLabelText("Jellyfin path prefix 2"), "/data/more");
+    await userEvent.type(within(set).getByLabelText("Path inside Sweeparr 2"), "/nope");
+    await userEvent.click(within(set).getByRole("button", { name: "Test" }));
+    const first = await within(set).findByRole("group", { name: "Mapping 1" });
+    expect(await within(first).findByText("OK")).toBeInTheDocument();
+    expect(within(within(set).getByRole("group", { name: "Mapping 2" })).getByText("Not mounted")).toBeInTheDocument();
+    // remove the failing row, then save
+    await userEvent.click(within(set).getByRole("button", { name: "Remove mapping 2" }));
+    expect(within(set).queryByLabelText("Jellyfin path prefix 2")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls(fn, "PUT", "/settings/general")).toHaveLength(1));
+    expect(JSON.parse(String(calls(fn, "PUT", "/settings/general")[0][1]?.body))).toEqual({
+      ...general,
+      mediaPathMappings: [{ jellyfinPrefix: "/data/movies", localPrefix: "/media/movies" }],
+    });
   });
 });

@@ -12,6 +12,7 @@ interface Service {
   subscribed: boolean;
   hebrewDefault: "yes" | "usually" | "unknown";
   uhdImpliesHdr: boolean;
+  showBadge: boolean;
 }
 
 const KEY = ["settings", "services"];
@@ -58,6 +59,7 @@ export default function Subscriptions() {
                   <th scope="col">Subscribed</th>
                   <th scope="col">Hebrew default</th>
                   <th scope="col">4K implies HDR</th>
+                  <th scope="col">Show badge</th>
                 </tr>
               </thead>
               <tbody>
@@ -96,6 +98,16 @@ export default function Subscriptions() {
                           aria-label={`${s.name} 4K implies HDR`}
                           checked={s.uhdImpliesHdr}
                           onChange={(e) => update(s, { uhdImpliesHdr: e.target.checked })}
+                        />
+                      </label>
+                    </td>
+                    <td>
+                      <label className={styles.check}>
+                        <input
+                          type="checkbox"
+                          aria-label={`${s.name} show badge`}
+                          checked={s.showBadge}
+                          onChange={(e) => update(s, { showBadge: e.target.checked })}
                         />
                       </label>
                     </td>

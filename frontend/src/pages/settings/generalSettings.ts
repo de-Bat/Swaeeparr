@@ -9,6 +9,14 @@ export interface GeneralSettings {
   authMethod: "forms" | "none";
   localBypass: boolean;
   allowedHosts: string[];
+  subtitleRuleEnabled: boolean;
+  subtitleRuleDays: number;
+  mediaPathMappings: PathMapping[];
+}
+
+export interface PathMapping {
+  jellyfinPrefix: string;
+  localPrefix: string;
 }
 
 const KEY = ["settings", "general"];

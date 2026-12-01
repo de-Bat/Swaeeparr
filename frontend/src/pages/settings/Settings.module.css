@@ -154,3 +154,29 @@
     height: 24px;
   }
 }
+
+.section {
+  margin: 8px 0 0;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.mapRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.mapRow input {
+  flex: 1;
+  min-width: 160px;
+  min-height: 36px;
+  padding: 0 8px;
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}

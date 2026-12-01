@@ -12,6 +12,9 @@ const general = {
   authMethod: "forms",
   localBypass: false,
   allowedHosts: [],
+  subtitleRuleEnabled: false,
+  subtitleRuleDays: 30,
+  mediaPathMappings: [],
 };
 
 function server(putResponse?: Response) {
@@ -72,5 +75,37 @@ describe("Rules settings", () => {
     await userEvent.type(ttl, "9");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("throttle rate must be positive");
+  });
+
+  it("subtitle rule fields validate and save", async () => {
+    const fn = server();
+    wrap(<Rules />);
+    await loaded();
+    const box = screen.getByLabelText("Flag movies without Hebrew subtitles");
+    const days = screen.getByLabelText("Days");
+    expect(box).not.toBeChecked();
+    expect(days).toHaveValue(30);
+    expect(
+      screen.getByText("Bazarr has had 30 days to find subtitles. Hebrew-language movies are skipped."),
+    ).toBeInTheDocument();
+    await userEvent.clear(days);
+    await userEvent.type(days, "0");
+    expect(screen.getByText("Days must be between 1 and 3650")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.clear(days);
+    await userEvent.type(days, "3651");
+    expect(screen.getByText("Days must be between 1 and 3650")).toBeInTheDocument();
+    await userEvent.clear(days);
+    await userEvent.type(days, "45");
+    expect(screen.queryByText("Days must be between 1 and 3650")).not.toBeInTheDocument();
+    expect(screen.getByText(/Bazarr has had 45 days/)).toBeInTheDocument();
+    await userEvent.click(box);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls(fn, "PUT", "/settings/general")).toHaveLength(1));
+    expect(JSON.parse(String(calls(fn, "PUT", "/settings/general")[0][1]?.body))).toEqual({
+      ...general,
+      subtitleRuleEnabled: true,
+      subtitleRuleDays: 45,
+    });
   });
 });

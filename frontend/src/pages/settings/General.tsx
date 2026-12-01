@@ -4,11 +4,11 @@ import { apiGet, apiSend } from "../../api";
 import candStyles from "../../candidates/Candidates.module.css";
 import { applyTheme, type Theme, useTheme } from "../../hooks/useTheme";
 import styles from "./Settings.module.css";
-import { type GeneralSettings, useGeneralQuery, useSaveGeneral } from "./generalSettings";
+import { type GeneralSettings, type PathMapping, useGeneralQuery, useSaveGeneral } from "./generalSettings";
 import SaveToolbar from "./SaveToolbar";
 import { useDraft } from "./useDraft";
 
-type Form = Pick<GeneralSettings, "scanTime" | "authMethod" | "localBypass"> & {
+type Form = Pick<GeneralSettings, "scanTime" | "authMethod" | "localBypass" | "mediaPathMappings"> & {
   allowedHosts: string; // comma-separated text; split on save
 };
 
@@ -16,6 +16,12 @@ const PORT = "7979";
 const MASK = "********";
 const SCAN_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const WARNING = "Anyone who can reach Sweeparr can delete files.";
+const HELP =
+  "Mount your movies folder into the Sweeparr container and map Jellyfin's path to it. Needed to delete duplicate copies.";
+interface MapResult extends PathMapping {
+  ok: boolean;
+  message: string;
+}
 const KEY_QUERY = ["settings", "general", "apikey"];
 
 function ApiKeyField() {
@@ -93,6 +99,86 @@ function ApiKeyField() {
   );
 }
 
+function MediaPathMappings({
+  rows,
+  onChange,
+}: {
+  rows: PathMapping[];
+  onChange: (rows: PathMapping[]) => void;
+}) {
+  const [results, setResults] = useState<MapResult[] | undefined>();
+  const test = useMutation({
+    mutationFn: () => apiSend<MapResult[]>("POST", "/settings/general/media-paths/test", rows),
+    onSuccess: setResults,
+  });
+  const change = (next: PathMapping[]) => {
+    setResults(undefined);
+    onChange(next);
+  };
+  const edit = (i: number, field: keyof PathMapping, text: string) =>
+    change(rows.map((r, j) => (j === i ? { ...r, [field]: text } : r)));
+
+  return (
+    <fieldset className={styles.card} aria-label="Media path mappings">
+      <legend>Media path mappings</legend>
+      <p className={styles.hint}>{HELP}</p>
+      {rows.map((r, i) => {
+        const res = results?.[i];
+        return (
+          <div key={i} className={styles.mapRow} role="group" aria-label={`Mapping ${i + 1}`}>
+            <input
+              type="text"
+              aria-label={`Jellyfin path prefix ${i + 1}`}
+              placeholder="/data/movies"
+              value={r.jellyfinPrefix}
+              onChange={(e) => edit(i, "jellyfinPrefix", e.target.value)}
+            />
+            <span aria-hidden="true">→</span>
+            <input
+              type="text"
+              aria-label={`Path inside Sweeparr ${i + 1}`}
+              placeholder="/media/movies"
+              value={r.localPrefix}
+              onChange={(e) => edit(i, "localPrefix", e.target.value)}
+            />
+            <button
+              type="button"
+              className={candStyles.btn}
+              aria-label={`Remove mapping ${i + 1}`}
+              onClick={() => change(rows.filter((_, j) => j !== i))}
+            >
+              Remove
+            </button>
+            {res && (
+              <span className={res.ok ? undefined : styles.error} role="status">
+                {res.ok ? "OK" : res.message}
+              </span>
+            )}
+          </div>
+        );
+      })}
+      <div className={styles.actions}>
+        <button
+          type="button"
+          className={candStyles.btn}
+          onClick={() => change([...rows, { jellyfinPrefix: "", localPrefix: "" }])}
+        >
+          Add mapping
+        </button>
+        <button
+          type="button"
+          className={candStyles.btn}
+          disabled={rows.length === 0 || test.isPending}
+          onClick={() => test.mutate()}
+        >
+          Test
+        </button>
+      </div>
+      {test.error && <p role="alert">{(test.error as Error).message}</p>}
+    </fieldset>
+  );
+}
+
 export default function General() {
   const general = useGeneralQuery();
   const { theme } = useTheme();
@@ -103,6 +189,7 @@ export default function General() {
         authMethod: general.data.authMethod,
         localBypass: general.data.localBypass,
         allowedHosts: general.data.allowedHosts.join(", "),
+        mediaPathMappings: general.data.mediaPathMappings ?? [],
       },
     [general.data],
   );
@@ -185,6 +272,10 @@ export default function General() {
               </p>
               <ApiKeyField />
             </fieldset>
+            <MediaPathMappings
+              rows={value.mediaPathMappings}
+              onChange={(rows) => patch({ mediaPathMappings: rows })}
+            />
             <fieldset className={styles.card} aria-label="Appearance">
               <legend>Appearance</legend>
               <label className={styles.field}>
