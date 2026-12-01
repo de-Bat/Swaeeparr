@@ -1,13 +1,15 @@
 from dataclasses import dataclass, field
+from datetime import datetime
 
 import httpx
 
-from sweeparr.domain import LocalMedia, Res
+from sweeparr.domain import CopyInfo, LocalMedia, Res
 from sweeparr.http import UpstreamError, request_with_backoff
 from sweeparr.rules import res_from_width
 
 _HEBREW = {"he", "iw", "heb"}
 _SDR = {"SDR", "", None}
+_MOVIE_FIELDS = "ProviderIds,MediaSources,ProductionYear,DateCreated"
 
 
 @dataclass
@@ -23,6 +25,8 @@ class JfTitle:
     poster_url: str
     ended: bool
     units: list[tuple[int | None, LocalMedia]] = field(default_factory=list)
+    copies: list[CopyInfo] = field(default_factory=list)
+    date_created: datetime | None = None
 
 
 def _int(value) -> int | None:
@@ -50,6 +54,51 @@ def _version(source: dict) -> tuple[Res, bool, int, bool]:
     return res, hdr, int(source.get("Size") or 0), subs
 
 
+def _audio_langs(item: dict) -> list[str] | None:
+    """Lowercased audio languages across all versions; None when none are reported."""
+    langs: list[str] = []
+    for source in item.get("MediaSources") or []:
+        for s in source.get("MediaStreams") or []:
+            lang = s.get("Language")
+            if s.get("Type") == "Audio" and lang:
+                lang = str(lang).lower()
+                if lang not in langs:
+                    langs.append(lang)
+    return langs or None
+
+
+def _copies(item: dict) -> list[CopyInfo]:
+    out = []
+    for source in item.get("MediaSources") or []:
+        res, hdr, size, subs = _version(source)
+        out.append(CopyInfo(
+            item_id=str(source.get("Id") or ""),
+            path=source.get("Path") or "",
+            res=res,
+            hdr=hdr,
+            hebrew_subs=subs,
+            size_bytes=size,
+        ))
+    return out
+
+
+def _date(value) -> datetime | None:
+    if not value:
+        return None
+    try:
+        # Jellyfin emits 7 fractional digits ("...1234567Z"); fromisoformat takes <= 6.
+        text = str(value).replace("Z", "+00:00")
+        if "." in text:
+            head, rest = text.split(".", 1)
+            digits = ""
+            while rest and rest[0].isdigit():
+                digits, rest = digits + rest[0], rest[1:]
+            text = f"{head}.{digits[:6]}{rest}"
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
 def _item_media(item: dict) -> LocalMedia | None:
     """One movie/episode: best version's res/hdr, summed size, any Hebrew subs."""
     versions = [_version(s) for s in item.get("MediaSources") or []]
@@ -61,6 +110,7 @@ def _item_media(item: dict) -> LocalMedia | None:
         hdr=best[1],
         size_bytes=sum(v[2] for v in versions),
         local_hebrew_subs=any(v[3] for v in versions),
+        audio_langs=_audio_langs(item),
     )
 
 
@@ -105,6 +155,42 @@ class JellyfinClient:
         )
         return resp.json().get("Items") or []
 
+    def _movie(self, item: dict) -> JfTitle:
+        title = self._title(item, "movie")
+        media = _item_media(item)
+        if media is not None:
+            title.units = [(None, media)]
+        title.copies = _copies(item)
+        title.date_created = _date(item.get("DateCreated"))
+        return title
+
+    async def movie_item(self, jellyfin_id: str) -> JfTitle | None:
+        """Fresh fetch of one movie; None if Jellyfin no longer has it."""
+        resp = await self._call("GET", "/Items", Ids=jellyfin_id, Fields=_MOVIE_FIELDS)
+        items = resp.json().get("Items") or []
+        return self._movie(items[0]) if items else None
+
+    async def delete_item(self, item_id: str) -> None:
+        await self._call("DELETE", f"/Items/{item_id}")
+
+    async def can_delete(self) -> bool | None:
+        """Whether the token's user may delete content, else None (unknown).
+
+        The client only holds an API token, which carries no user identity, so
+        the user is resolved from GET /Users: the first administrator
+        (Policy.IsAdministrator) is used and its Policy.EnableContentDeletion
+        returned. Any error or unexpected shape yields None.
+        """
+        try:
+            users = (await self._call("GET", "/Users")).json()
+            admin = next(
+                u for u in users if (u.get("Policy") or {}).get("IsAdministrator") is True
+            )
+            value = admin["Policy"].get("EnableContentDeletion")
+            return value if isinstance(value, bool) else None
+        except (UpstreamError, httpx.HTTPError, ValueError, StopIteration, AttributeError, TypeError):
+            return None
+
     def _title(self, item: dict, kind: str) -> JfTitle:
         ids = item.get("ProviderIds") or {}
         return JfTitle(
@@ -122,12 +208,8 @@ class JellyfinClient:
 
     async def library(self) -> list[JfTitle]:
         out: list[JfTitle] = []
-        for item in await self._items("Movie", "ProviderIds,MediaSources,ProductionYear"):
-            title = self._title(item, "movie")
-            media = _item_media(item)
-            if media is not None:
-                title.units = [(None, media)]
-            out.append(title)
+        for item in await self._items("Movie", _MOVIE_FIELDS):
+            out.append(self._movie(item))
 
         seasons: dict[str, dict[int, list[LocalMedia]]] = {}
         for ep in await self._items("Episode", "MediaSources,ParentIndexNumber,SeriesId"):

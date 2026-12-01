@@ -1,0 +1,17 @@
+{"TotalRecordCount": 2, "Items": [
+ {"Id": "m1", "Name": "Dune", "ProductionYear": 2021, "Type": "Movie",
+  "ProviderIds": {"Tmdb": "438631"}, "DateCreated": "2024-03-05T10:20:30.1234567Z",
+  "MediaSources": [
+   {"Id": "src-uhd", "Path": "/media/movies/Dune/Dune.2160p.mkv", "Size": 60000000000, "MediaStreams": [
+     {"Type": "Video", "Width": 3840, "VideoRange": "HDR", "VideoRangeType": "HDR10"},
+     {"Type": "Audio", "Language": "eng"},
+     {"Type": "Subtitle", "Language": "heb"}]},
+   {"Id": "src-hd", "Path": "/media/movies/Dune/Dune.1080p.mkv", "Size": 8000000000, "MediaStreams": [
+     {"Type": "Video", "Width": 1920, "VideoRange": "SDR", "VideoRangeType": "SDR"},
+     {"Type": "Audio", "Language": "HEB"},
+     {"Type": "Audio", "Language": "eng"}]}]},
+ {"Id": "m2", "Name": "Hebrew Film", "ProductionYear": 2010, "Type": "Movie", "ProviderIds": {},
+  "MediaSources": [{"Id": "c", "Path": "/media/movies/h.mkv", "Size": 5, "MediaStreams": [
+     {"Type": "Video", "Width": 1920, "VideoRange": "SDR"},
+     {"Type": "Audio", "Language": "heb"}]}]}
+]}

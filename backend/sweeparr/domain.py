@@ -44,6 +44,19 @@ class LocalMedia:
     hdr: bool
     size_bytes: int
     local_hebrew_subs: bool | None
+    audio_langs: list[str] | None = None
+
+
+@dataclass
+class CopyInfo:
+    """One physical copy (Jellyfin MediaSource) of a movie. In-memory only."""
+
+    item_id: str
+    path: str
+    res: Res
+    hdr: bool
+    hebrew_subs: bool
+    size_bytes: int
 
 
 @dataclass
@@ -102,6 +115,7 @@ def local_to_json(m: LocalMedia) -> dict:
         "hdr": m.hdr,
         "size_bytes": m.size_bytes,
         "local_hebrew_subs": m.local_hebrew_subs,
+        "audio_langs": None if m.audio_langs is None else list(m.audio_langs),
     }
 
 
@@ -111,6 +125,7 @@ def local_from_json(d: dict) -> LocalMedia:
         hdr=d["hdr"],
         size_bytes=d["size_bytes"],
         local_hebrew_subs=d["local_hebrew_subs"],
+        audio_langs=d.get("audio_langs"),
     )
 
 

@@ -7,7 +7,7 @@ import respx
 
 import sweeparr.http as http_mod
 from sweeparr.clients.jellyfin import JellyfinClient
-from sweeparr.domain import Res
+from sweeparr.domain import LocalMedia, Res, local_from_json, local_to_json
 from sweeparr.http import UpstreamError
 
 FIX = Path(__file__).parent / "fixtures"
@@ -138,3 +138,79 @@ async def test_test_refresh_and_errors(jf):
     with pytest.raises(UpstreamError) as e:
         await jf.test()
     assert e.value.status == 401
+
+
+def versions_payload():
+    return load("jellyfin_movies_versions.json")
+
+
+@respx.mock
+async def test_movie_versions_become_copies(jf):
+    mock_library(movies=versions_payload(), series={"Items": []}, episodes={"Items": []})
+    t = (await by_name(jf))["Dune"]
+    assert [(c.item_id, c.path, c.res, c.hdr, c.hebrew_subs, c.size_bytes) for c in t.copies] == [
+        ("src-uhd", "/media/movies/Dune/Dune.2160p.mkv", Res.UHD, True, True, 60_000_000_000),
+        ("src-hd", "/media/movies/Dune/Dune.1080p.mkv", Res.HD, False, False, 8_000_000_000),
+    ]
+
+
+@respx.mock
+async def test_audio_langs_collected(jf):
+    mock_library(movies=versions_payload(), series={"Items": []}, episodes={"Items": []})
+    titles = await by_name(jf)
+    assert titles["Dune"].units[0][1].audio_langs == ["eng", "heb"]
+    assert titles["Hebrew Film"].units[0][1].audio_langs == ["heb"]
+
+
+@respx.mock
+async def test_date_created_parsed(jf):
+    mock_library(movies=versions_payload(), series={"Items": []}, episodes={"Items": []})
+    titles = await by_name(jf)
+    d = titles["Dune"].date_created
+    assert (d.year, d.month, d.day, d.hour) == (2024, 3, 5, 10)
+    assert d.utcoffset().total_seconds() == 0
+    assert titles["Hebrew Film"].date_created is None
+
+
+@respx.mock
+async def test_movie_item_fetches_single(jf):
+    payload = versions_payload()
+    route = respx.get(URL + "/Items").mock(
+        return_value=httpx.Response(200, json={"Items": payload["Items"][:1]}))
+    t = await jf.movie_item("m1")
+    assert t.jellyfin_id == "m1" and len(t.copies) == 2
+    params = route.calls[0].request.url.params
+    assert params["Ids"] == "m1" and "DateCreated" in params["Fields"]
+    route.mock(return_value=httpx.Response(200, json={"Items": []}))
+    assert await jf.movie_item("gone") is None
+
+
+@respx.mock
+async def test_delete_item_calls_delete(jf):
+    route = respx.delete(URL + "/Items/abc").mock(return_value=httpx.Response(204))
+    await jf.delete_item("abc")
+    assert route.called
+
+
+@respx.mock
+async def test_can_delete_reads_policy(jf):
+    users = [
+        {"Id": "u0", "Policy": {"IsAdministrator": False, "EnableContentDeletion": True}},
+        {"Id": "u1", "Policy": {"IsAdministrator": True, "EnableContentDeletion": False}},
+    ]
+    route = respx.get(URL + "/Users").mock(return_value=httpx.Response(200, json=users))
+    assert await jf.can_delete() is False
+    users[1]["Policy"]["EnableContentDeletion"] = True
+    route.mock(return_value=httpx.Response(200, json=users))
+    assert await jf.can_delete() is True
+    route.mock(return_value=httpx.Response(200, json=[{"Id": "x"}]))
+    assert await jf.can_delete() is None
+    route.mock(return_value=httpx.Response(401, text="no"))
+    assert await jf.can_delete() is None
+
+
+def test_local_json_roundtrip_without_audio_langs():
+    old = {"res": 1, "hdr": False, "size_bytes": 5, "local_hebrew_subs": None}
+    assert local_from_json(old).audio_langs is None
+    m = LocalMedia(Res.HD, False, 5, None, ["heb"])
+    assert local_from_json(local_to_json(m)) == m
