@@ -14,6 +14,12 @@ export interface OfferInfo {
   url: string | null;
 }
 
+export interface Badge {
+  service: string;
+  presentation: string | null;
+  url: string | null;
+}
+
 export interface CheckInfo {
   name: string;
   confidence: Confidence;
@@ -31,6 +37,8 @@ export interface CandidateUnit {
   sizeBytes: number;
   local: LocalInfo | null;
   offer: OfferInfo | null;
+  badges?: Badge[];
+  sources?: string[];
   checks: CheckInfo[];
   verdict: string;
   reason: string;

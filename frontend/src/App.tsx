@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { setUnauthorizedHandler } from "./api";
 import Layout from "./layout/Layout";
+import Dashboard from "./pages/Dashboard";
 import Candidates from "./pages/Candidates";
 import History from "./pages/History";
 import Library from "./pages/Library";
@@ -32,7 +33,8 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route element={<RequireAuth />}>
           <Route element={<Layout />}>
-            <Route path="/" element={<Navigate to="/candidates" replace />} />
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/candidates" element={<Candidates />} />
             <Route path="/library" element={<Library />} />
             <Route path="/history" element={<History />} />
@@ -42,7 +44,7 @@ export default function App() {
             <Route path="/settings/subscriptions" element={<Subscriptions />} />
             <Route path="/settings/rules" element={<Rules />} />
             <Route path="/settings/general" element={<General />} />
-            <Route path="*" element={<Navigate to="/candidates" replace />} />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Route>
         </Route>
       </Routes>

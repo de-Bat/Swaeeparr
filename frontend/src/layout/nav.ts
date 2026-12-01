@@ -2,6 +2,7 @@ import {
   faClockRotateLeft,
   faDesktop,
   faFilm,
+  faGauge,
   faGear,
   faTrashCan,
 } from "@fortawesome/free-solid-svg-icons";
@@ -21,6 +22,7 @@ export interface NavItem {
 }
 
 export const NAV: NavItem[] = [
+  { label: "Dashboard", icon: faGauge, to: "/dashboard" },
   { label: "Candidates", icon: faTrashCan, to: "/candidates" },
   { label: "Library", icon: faFilm, to: "/library" },
   { label: "History", icon: faClockRotateLeft, to: "/history" },

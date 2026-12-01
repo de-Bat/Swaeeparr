@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -13,13 +14,15 @@ function Where() {
 
 function renderLayout(path = "/candidates") {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route element={<Layout />}>
-          <Route path="*" element={<Where />} />
-        </Route>
-      </Routes>
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route path="*" element={<Where />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -29,7 +32,7 @@ describe("Layout desktop", () => {
   it("renders five sidebar items", () => {
     renderLayout();
     const nav = screen.getByRole("navigation");
-    for (const name of ["Candidates", "Library", "History", "Settings", "System"]) {
+    for (const name of ["Dashboard", "Candidates", "Library", "History", "Settings", "System"]) {
       expect(nav).toHaveTextContent(name);
     }
     expect(screen.getByRole("link", { name: /candidates/i })).toBeInTheDocument();
@@ -37,6 +40,26 @@ describe("Layout desktop", () => {
     expect(screen.getByRole("link", { name: /history/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /settings/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /system/i })).toBeInTheDocument();
+  });
+
+  it("lists Tools entries only for enabled tools", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify([
+            { id: "cleanuparr", name: "Cleanuparr", enabled: true, configured: true },
+            { id: "qbit_manage", name: "qbit_manage", enabled: false, configured: false },
+          ]),
+        ),
+      ),
+    );
+    renderLayout();
+    await userEvent.click(screen.getByRole("button", { name: /settings/i }));
+    const link = await screen.findByRole("link", { name: "Cleanuparr" });
+    expect(link).toHaveAttribute("href", "/settings/tools/cleanuparr");
+    expect(screen.queryByRole("link", { name: "qbit_manage" })).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it("expands Settings and System sub-items", async () => {

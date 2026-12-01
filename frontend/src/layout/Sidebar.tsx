@@ -1,12 +1,24 @@
 import { faChevronDown, faChevronRight } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { NavLink, useLocation } from "react-router-dom";
-import { NAV } from "./nav";
+import { apiGet } from "../api";
+import { NAV, type NavChild } from "./nav";
+
+interface ToolInfo {
+  id: string;
+  name: string;
+  enabled: boolean;
+}
 import styles from "./Sidebar.module.css";
 
 export default function Sidebar() {
   const { pathname } = useLocation();
+  const tools = useQuery({ queryKey: ["tools"], queryFn: () => apiGet<ToolInfo[]>("/tools") });
+  const toolChildren: NavChild[] = (tools.data ?? [])
+    .filter((t) => t.enabled)
+    .map((t) => ({ label: t.name, to: `/settings/tools/${t.id}` }));
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const isOpen = (label: string, prefix?: string) =>
     toggled[label] ?? Boolean(prefix && pathname.startsWith(prefix));
@@ -44,7 +56,7 @@ export default function Sidebar() {
               />
             </button>
             {open &&
-              item.children?.map((child) => (
+              [...(item.children ?? []), ...(item.label === "Settings" ? toolChildren : [])].map((child) => (
                 <NavLink
                   key={child.to}
                   to={child.to}

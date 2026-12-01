@@ -15,6 +15,8 @@ function row(over: Record<string, unknown>) {
     serviceName: "Netflix",
     actions: ["Deleted from Radarr"],
     warnings: [],
+    source: "sweeparr",
+    kind: "delete",
     ...over,
   };
 }
@@ -26,6 +28,7 @@ function mockApi(total = 2) {
       page === 1
         ? [row({}), row({ id: 2, titleName: "Bravo", season: 2, warnings: ["Exclusion not added"] })]
         : [row({ id: 3, titleName: "Charlie" })];
+    if (url.includes("/tools")) return new Response(JSON.stringify([{ id: "cleanuparr", name: "Cleanuparr", enabled: true, configured: true }]));
     return new Response(JSON.stringify({ items, total, page, pageSize: 50 }));
   });
   vi.stubGlobal("fetch", fn);
@@ -57,12 +60,31 @@ describe("History page", () => {
     const fn = mockApi(51);
     renderPage();
     await screen.findByText("Alpha");
-    expect(String(fn.mock.calls[0][0])).toContain("pageSize=50");
+    expect(fn.mock.calls.some(([u]) => String(u).includes("/history?") && String(u).includes("pageSize=50"))).toBe(true);
     expect(screen.getByRole("button", { name: "Prev" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("Charlie");
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Prev" }));
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
+  });
+
+  it("history source filter adds ?source=", async () => {
+    const fn = mockApi();
+    renderPage();
+    await screen.findByText("Alpha");
+    await screen.findByRole("option", { name: "Cleanuparr" });
+    await userEvent.selectOptions(screen.getByLabelText("Source"), "cleanuparr");
+    await waitFor(() =>
+      expect(fn.mock.calls.some(([u]) => String(u).includes("source=cleanuparr"))).toBe(true),
+    );
+  });
+
+  it("shows source and kind columns", async () => {
+    mockApi();
+    renderPage();
+    await screen.findByText("Alpha");
+    expect(screen.getAllByText("sweeparr").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("delete").length).toBeGreaterThan(0);
   });
 });
