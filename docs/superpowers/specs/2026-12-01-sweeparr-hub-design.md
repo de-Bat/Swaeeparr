@@ -161,7 +161,11 @@ No proven Jellyfin duplicate tool exists (Cleanarr is Plex-only and stale; dupli
 **Which copy to keep (suggested):** best resolution → HDR/DV over SDR → has Hebrew subtitles → larger file. The owner can switch which copy is kept per movie.
 
 **Delete path:**
-- Only **untracked** copies are deletable. Deleted through **Jellyfin** item/version delete — Radarr won't re-download a file it doesn't track, so this doesn't break the v1 "nothing behind Radarr's back" rule. Requires the Jellyfin API key's user to have delete rights; Test on the Jellyfin card reports whether it does. No rights → rows show "can't delete: enable deletion for the Sweeparr user in Jellyfin".
+- Only **untracked** copies are deletable. **Owner decided (2026-12-01): Sweeparr deletes the exact file itself, not through Jellyfin.** Reason: Jellyfin deletes an item's whole containing folder when the movie isn't in a mixed folder (the normal Radarr layout), which would also remove Radarr's file. Requirements:
+  - The movies folder is mounted read-write into the Sweeparr container, and Settings → General has **media path mappings** (`Jellyfin path prefix` → `path inside Sweeparr`), with a Test that checks the mapped folder exists and is writable.
+  - Before deleting: the Jellyfin path maps to a local path under a configured mapping root (resolved, no `..` escape), it is a regular file (never a directory), its size equals the copy's size, and it is not Radarr's fresh `movieFile.path` (compared with the same path matcher as the scan). Any check failing → skipped with the reason.
+  - Deletes only that one file (`os.remove`), then one Jellyfin library refresh.
+  - No mapping configured / not mounted → copies show "Media folder not mounted in Sweeparr — see README" and are not deletable; duplicates still listed.
 - If the copy to keep is an **untracked** one (better than Radarr's file), Sweeparr does not delete the Radarr-tracked file (Radarr would re-grab it). Instead the row says "Better copy isn't managed by Radarr — import it in Radarr (Manual Import), then rescan", with a link to the movie in Radarr. After import, the old file becomes the untracked extra and is offered for delete.
 - Never delete the last copy: the delete endpoint re-checks right before deleting that the kept copy still exists and is still the Radarr-tracked file.
 - After delete: Jellyfin library refresh, History row (as v1).

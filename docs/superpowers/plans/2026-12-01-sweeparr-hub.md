@@ -366,13 +366,13 @@ def test_seed_sets_badge_defaults(tmp_path):
 ### Task 14: Frontend — Connect tool cards, Subscriptions badges, Rules subtitle setting
 
 **Files:**
-- Modify: `frontend/src/pages/settings/Connect.tsx`, `Subscriptions.tsx`, `Rules.tsx`, `generalSettings.ts` + their tests
+- Modify: `frontend/src/pages/settings/Connect.tsx`, `Subscriptions.tsx`, `Rules.tsx`, `General.tsx`, `generalSettings.ts` + their tests
 
 **Interfaces:**
 - Consumes: `/tools`, `/tools/{id}/config`, `/tools/{id}/test`, `/settings/services` (`showBadge`), `/settings/general` (`subtitleRuleEnabled`, `subtitleRuleDays`).
-- Produces: Connect gets a "Cleanup tools" section: per tool card URL, API key, (Cleanuparr: username/password fields shown only when `/tools/cleanuparr/config` returns `needsLogin: true`), "Enabled in Sweeparr" switch, Test. Jellyfin card Test message shows `"deletion allowed"`/`"deletion not allowed"` (backend: extend Jellyfin test message with `can_delete()`). Subscriptions table adds "Show badge" checkbox column. Rules adds fieldset "No Hebrew subtitles" with enable checkbox, days input (1–3650, error `"Days must be between 1 and 3650"`), help text `"Bazarr has had X days to find subtitles. Hebrew-language movies are skipped."` with X = current value.
+- Produces: Connect gets a "Cleanup tools" section: per tool card URL, API key, (Cleanuparr: username/password fields shown only when `/tools/cleanuparr/config` returns `needsLogin: true`), "Enabled in Sweeparr" switch, Test. Settings → General gets a "Media path mappings" fieldset (rows of Jellyfin path prefix → path inside Sweeparr, add/remove, Test button calling `POST /settings/general/media-paths/test` showing ok/message per row) — owner decision 2026-12-01, see Task 7b brief. Subscriptions table adds "Show badge" checkbox column. Rules adds fieldset "No Hebrew subtitles" with enable checkbox, days input (1–3650, error `"Days must be between 1 and 3650"`), help text `"Bazarr has had X days to find subtitles. Hebrew-language movies are skipped."` with X = current value.
 
-- [ ] **Step 1: Failing tests** — `tool card saves config and toggles enabled`, `cleanuparr login fields only when needed`, `show badge column saves`, `subtitle rule fields validate and save`.
+- [ ] **Step 1: Failing tests** — `tool card saves config and toggles enabled`, `cleanuparr login fields only when needed`, `show badge column saves`, `subtitle rule fields validate and save`, `media path mappings add, test and save`.
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** **Step 4: Run** `npm test` — PASS.
 - [ ] **Step 5: Commit** `feat(ui): tool connections, badge and subtitle-rule settings`
 
@@ -386,7 +386,7 @@ def test_seed_sets_badge_defaults(tmp_path):
 
 **Interfaces:**
 - Consumes: `/duplicates`, `/duplicates/{titleId}/keep`, `/duplicates/delete`, `badges`/`sources` on unit rows.
-- Produces: Candidates toolbar filter "Duplicates" (switches to `<Duplicates/>`); each group row: poster, title, status text (`import_first` → `"Better copy isn't managed by Radarr — import it in Radarr (Manual Import), then rescan"`; `no_tracked` → `"Can't tell which copy Radarr manages — nothing can be deleted"`), copies table (quality, path, Radarr/extra, size, "Keep this one" radio, select checkbox only when `deletable`), selection bar "N copies · X GB · Delete" → `ConfirmDialog` listing basenames + "Files are deleted from disk through Jellyfin. This cannot be undone." Unit rows show `<StreamBadges>` and reason text including subtitle reason.
+- Produces: Candidates toolbar filter "Duplicates" (switches to `<Duplicates/>`); each group row: poster, title, status text (`import_first` → `"Better copy isn't managed by Radarr — import it in Radarr (Manual Import), then rescan"`; `no_tracked` → `"Can't tell which copy Radarr manages — nothing can be deleted"`), copies table (quality, path, Radarr/extra, size, "Keep this one" radio, select checkbox only when `deletable`), selection bar "N copies · X GB · Delete" → `ConfirmDialog` listing basenames + "Files are deleted from disk by Sweeparr. This cannot be undone." Unit rows show `<StreamBadges>` and reason text including subtitle reason.
 
 - [ ] **Step 1: Failing tests** — `lists groups with status text`, `keep switch posts and refetches`, `only deletable copies selectable`, `delete confirms and reports outcomes`, `candidate row shows badges and subtitle reason`.
 - [ ] **Step 2–4:** FAIL → implement → `npm test` PASS.
