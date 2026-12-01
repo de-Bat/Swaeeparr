@@ -95,6 +95,8 @@ def test_widget_counts_remove_only(authed, seed):
         "likelyBytes": 40,
         "removeCount": 2,
         "likelyCount": 1,
+        "duplicatesBytes": 0,
+        "freed30dBytes": 0,
     }
 
 

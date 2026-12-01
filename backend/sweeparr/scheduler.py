@@ -8,12 +8,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import httpx
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from fastapi import HTTPException
 from tzlocal import get_localzone
 
 from sweeparr.api import deps
+from sweeparr.api.dashboard import refresh_tools
 from sweeparr.api.schemas import GeneralSettings, load_general
-from sweeparr.api.system import SCAN_KEY, _now_iso, start_scan
+from sweeparr.api.system import SCAN_KEY, TOOLS_JOB_ID, _now_iso, start_scan
 from sweeparr.db import get_session
 from sweeparr.settings_store import SettingsStore
 
@@ -73,6 +75,15 @@ def start_scheduler(app) -> AsyncIOScheduler:
         coalesce=True,
         max_instances=1,
         misfire_grace_time=3600,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        refresh_tools,
+        IntervalTrigger(minutes=5, timezone=tz),
+        args=[app],
+        id=TOOLS_JOB_ID,
+        coalesce=True,
+        max_instances=1,
         replace_existing=True,
     )
     scheduler.start()

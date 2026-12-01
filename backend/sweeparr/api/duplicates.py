@@ -69,8 +69,8 @@ def _title_copies(db: Session, title_id: int) -> list[Copy]:
     return list(db.scalars(select(Copy).where(Copy.title_id == title_id).order_by(Copy.id)))
 
 
-@router.get("/duplicates")
-async def duplicates(db: Session = Depends(get_db)) -> list[dict]:
+def duplicate_groups(db: Session) -> list[dict]:
+    """Every title with 2+ copies as a group view, largest reclaimable first."""
     by_title: dict[int, list[Copy]] = {}
     for c in db.scalars(select(Copy).order_by(Copy.id)):
         by_title.setdefault(c.title_id, []).append(c)
@@ -84,6 +84,11 @@ async def duplicates(db: Session = Depends(get_db)) -> list[dict]:
         groups.append(_group_view(db, title, group, services, mappings))
     groups.sort(key=lambda g: g["reclaimableBytes"], reverse=True)
     return groups
+
+
+@router.get("/duplicates")
+async def duplicates(db: Session = Depends(get_db)) -> list[dict]:
+    return duplicate_groups(db)
 
 
 class KeepBody(CamelModel):

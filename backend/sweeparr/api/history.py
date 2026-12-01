@@ -16,11 +16,15 @@ def _iso(dt) -> str | None:
 async def history(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=500, alias="pageSize"),
+    source: str | None = None,
     db: Session = Depends(get_db),
 ) -> dict:
-    total = db.scalar(select(func.count()).select_from(History)) or 0
+    count, query = select(func.count()).select_from(History), select(History)
+    if source:
+        count, query = count.where(History.source == source), query.where(History.source == source)
+    total = db.scalar(count) or 0
     rows = db.scalars(
-        select(History)
+        query
         .order_by(History.at.desc(), History.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
@@ -36,6 +40,8 @@ async def history(
                 "serviceName": r.service_name,
                 "actions": r.actions_json or [],
                 "warnings": r.warnings_json or [],
+                "source": r.source,
+                "kind": r.kind,
             }
             for r in rows
         ],

@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from sweeparr.api.dashboard import build_dashboard_data
 from sweeparr.api.deps import get_db
 from sweeparr.domain import Verdict
 from sweeparr.models import Unit
@@ -21,9 +22,12 @@ async def widget(db: Session = Depends(get_db)) -> dict:
 
     remove_bytes, remove_count = totals(Verdict.REMOVE)
     likely_bytes, likely_count = totals(Verdict.LIKELY)
+    extra = build_dashboard_data(db)["totals"]
     return {
         "reclaimableBytes": remove_bytes,
         "likelyBytes": likely_bytes,
         "removeCount": remove_count,
         "likelyCount": likely_count,
+        "duplicatesBytes": extra["duplicatesBytes"],
+        "freed30dBytes": extra["freed30dBytes"],
     }
