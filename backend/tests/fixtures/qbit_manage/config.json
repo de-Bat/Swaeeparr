@@ -1,0 +1,107 @@
+{
+  "source": "v5.0.0 source, hand-written",
+  "body": {
+    "filename": "config.yml",
+    "last_modified": "2026-12-01T09:00:00",
+    "size": 9216,
+    "data": {
+      "commands": {
+        "dry_run": true,
+        "recheck": false,
+        "cat_update": true,
+        "tag_update": true,
+        "rem_unregistered": false,
+        "tag_tracker_error": false,
+        "rem_orphaned": true,
+        "tag_nohardlinks": false,
+        "share_limits": true,
+        "skip_qb_version_check": false,
+        "skip_cleanup": false
+      },
+      "qbt": {"host": "qbittorrent:8080", "user": "!ENV QBIT_USER", "pass": "<redacted>"},
+      "settings": {
+        "force_auto_tmm": false,
+        "force_auto_tmm_ignore_tags": ["cross-seed", "Upload"],
+        "tracker_error_tag": "issue",
+        "nohardlinks_tag": "noHL",
+        "stalled_tag": "stalledDL",
+        "private_tag": null,
+        "share_limits_tag": "~share_limit",
+        "share_limits_min_seeding_time_tag": "MinSeedTimeNotReached",
+        "share_limits_min_num_seeds_tag": "MinSeedsNotMet",
+        "share_limits_last_active_tag": "LastActiveLimitNotReached",
+        "cat_filter_completed": true,
+        "share_limits_filter_completed": true,
+        "tag_nohardlinks_filter_completed": true,
+        "rem_unregistered_filter_completed": false,
+        "cat_update_all": true,
+        "disable_qbt_default_share_limits": true,
+        "tag_stalled_torrents": true,
+        "rem_unregistered_ignore_list": ["EXAMPLE PLACEHOLDER WORDS"],
+        "rem_unregistered_grace_minutes": 10,
+        "rem_unregistered_max_torrents": 10
+      },
+      "directory": {
+        "root_dir": "/data/torrents/",
+        "remote_dir": "/data/torrents/",
+        "recycle_bin": "/data/torrents/.RecycleBin",
+        "torrents_dir": "/qbittorrent/BT_backup",
+        "orphaned_dir": "/data/torrents/orphaned_data"
+      },
+      "cat": {"movies": "/data/torrents/movies", "tv": "/data/torrents/tv"},
+      "cat_change": {"movies.cross-seed": "movies"},
+      "tracker": {
+        "beyond-hd": {"tag": ["Beyond-HD"], "cat": "movies", "notifiarr": "beyondhd"},
+        "other": {"tag": "other"}
+      },
+      "nohardlinks": {
+        "movies": {"exclude_tags": ["Beyond-HD"], "ignore_root_dir": true},
+        "tv": null
+      },
+      "share_limits": {
+        "noHL": {
+          "priority": 1,
+          "include_all_tags": ["noHL"],
+          "include_any_tags": [],
+          "exclude_all_tags": [],
+          "exclude_any_tags": [],
+          "categories": ["movies", "tv"],
+          "min_torrent_size": null,
+          "max_torrent_size": null,
+          "max_ratio": 5.0,
+          "max_seeding_time": "90d",
+          "max_last_active": "30d",
+          "min_seeding_time": "30d",
+          "min_last_active": "30d",
+          "limit_upload_speed": -1,
+          "upload_speed_on_limit_reached": 0,
+          "enable_group_upload_speed": false,
+          "group_upload_speed_exclude_stopped": false,
+          "reset_upload_speed_on_unmet_minimums": true,
+          "cleanup": false,
+          "resume_torrent_after_change": true,
+          "add_group_to_tag": true,
+          "min_num_seeds": 0,
+          "custom_tag": "sharelimits_noHL",
+          "share_limit_action": "Default"
+        },
+        "default": {"priority": 999, "max_ratio": -1, "max_seeding_time": -1, "cleanup": false}
+      },
+      "recyclebin": {"enabled": true, "empty_after_x_days": 60, "save_torrents": true, "split_by_category": false},
+      "orphaned": {
+        "empty_after_x_days": 60,
+        "min_file_age_minutes": 30,
+        "exclude_patterns": ["**/.DS_Store", "**/Thumbs.db"],
+        "max_orphaned_files_to_delete": 50
+      },
+      "apprise": {"api_url": "http://apprise-api:8000", "notify_url": null},
+      "notifiarr": {"apikey": "!ENV NOTIFIARR_API", "instance": null},
+      "webhooks": {
+        "error": "<redacted>",
+        "run_start": "notifiarr",
+        "run_end": null,
+        "function": {"rem_orphaned": "notifiarr", "share_limits": null}
+      }
+    }
+  }
+}

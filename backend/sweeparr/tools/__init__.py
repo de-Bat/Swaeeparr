@@ -4,8 +4,12 @@ import httpx
 
 from sweeparr.tools.base import ToolAdapter, ToolConfig
 from sweeparr.tools.cleanuparr import CleanuparrTool
+from sweeparr.tools.qbit_manage import QbitManageTool
 
-TOOLS: dict[str, type[ToolAdapter]] = {CleanuparrTool.tool_id: CleanuparrTool}
+TOOLS: dict[str, type[ToolAdapter]] = {
+    CleanuparrTool.tool_id: CleanuparrTool,
+    QbitManageTool.tool_id: QbitManageTool,
+}
 
 
 def make_tool(tool_id: str, http: httpx.AsyncClient, cfg: ToolConfig) -> ToolAdapter | None:

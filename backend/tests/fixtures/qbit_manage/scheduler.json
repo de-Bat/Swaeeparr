@@ -1,0 +1,1 @@
+{"source": "v5.0.0 source, hand-written", "body": {"current_schedule": {"type": "interval", "value": "30"}, "next_run": "2026-12-01T10:30:00", "next_run_str": "Current Time: 10:05 | 25 Minutes until the next run at 10:30", "is_running": false, "source": "qbm_settings.yml", "persistent": true, "file_exists": true, "disabled": false}}

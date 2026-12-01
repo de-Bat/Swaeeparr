@@ -1,0 +1,1 @@
+{"source": "v5.0.0 source, hand-written", "body": {"status": "success", "message": "Commands executed successfully for all configs", "results": [{"config_file": "config.yml", "stats": {"executed_commands": ["rem_orphaned"], "orphaned": 3}}]}}
