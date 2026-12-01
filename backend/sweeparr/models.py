@@ -24,6 +24,7 @@ class Service(Base):
     uhd_implies_hdr: Mapped[bool] = mapped_column(default=False)
     jw_provider_id: Mapped[int | None] = mapped_column(default=None)
     tmdb_provider_id: Mapped[int | None] = mapped_column(default=None)
+    show_badge: Mapped[bool] = mapped_column(default=False)
 
 
 class Title(Base):
@@ -60,6 +61,25 @@ class Unit(Base):
     never_suggest: Mapped[bool] = mapped_column(default=False)
     # sorted [check_name, service_id] pairs (scan.assumption_basis) at confirm time; None if unconfirmed
     confirmed_assumed_json: Mapped[Any] = mapped_column(JSON, nullable=True, default=None)
+    # matched rule names, e.g. ["streaming"], ["subtitles"], ["streaming", "subtitles"]
+    rules_json: Mapped[Any] = mapped_column(JSON, nullable=True, default=None)
+
+
+class Copy(Base):
+    """One Jellyfin copy of a movie (duplicate detection)."""
+
+    __tablename__ = "copy"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title_id: Mapped[int] = mapped_column(ForeignKey("title.id"))
+    jellyfin_item_id: Mapped[str]
+    path: Mapped[str]
+    res: Mapped[int] = mapped_column(default=0)
+    hdr: Mapped[bool] = mapped_column(default=False)
+    hebrew_subs: Mapped[bool] = mapped_column(default=False)
+    size_bytes: Mapped[int] = mapped_column(default=0)
+    tracked: Mapped[bool] = mapped_column(default=False)
+    keep: Mapped[bool] = mapped_column(default=True)
+    keep_by_user: Mapped[bool] = mapped_column(default=False)
 
 
 class JwCache(Base):
@@ -79,6 +99,9 @@ class History(Base):
     service_name: Mapped[str | None] = mapped_column(default=None)
     actions_json: Mapped[Any] = mapped_column(JSON, nullable=True)
     warnings_json: Mapped[Any] = mapped_column(JSON, nullable=True)
+    source: Mapped[str] = mapped_column(default="sweeparr")
+    # delete | tool_run | tool_toggle | tool_settings | duplicate_delete
+    kind: Mapped[str] = mapped_column(default="delete")
 
 
 class User(Base):

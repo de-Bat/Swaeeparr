@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import select
@@ -16,9 +17,14 @@ SEED_SERVICES = [
     ("yes_plus", "yes+", "yes", False),
     ("hot", "HOT", "yes", False),
 ]
+SEED_BADGES = {"netflix", "disney_plus", "apple_tv_plus"}
 
 
-def seed_services(session: Session) -> None:
+def seed_services(session: Session, added_columns: Iterable[str] = ()) -> None:
+    """Seed missing services; on an upgrade that just added service.show_badge, set badge defaults."""
+    if "service.show_badge" in added_columns:
+        for row in session.scalars(select(Service).where(Service.provider_id.in_(SEED_BADGES))):
+            row.show_badge = True
     existing = set(session.scalars(select(Service.provider_id)))
     for pid, name, hebrew, uhd in SEED_SERVICES:
         if pid not in existing:
@@ -29,6 +35,7 @@ def seed_services(session: Session) -> None:
                     subscribed=False,
                     hebrew_default=hebrew,
                     uhd_implies_hdr=uhd,
+                    show_badge=pid in SEED_BADGES,
                 )
             )
     session.commit()

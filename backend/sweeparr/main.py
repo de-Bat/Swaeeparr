@@ -46,9 +46,9 @@ def create_app(config_path: Path | None = None, static_path: Path | None = None)
     async def lifespan(app: FastAPI):
         directory = config_path if config_path is not None else config_dir()
         directory.mkdir(parents=True, exist_ok=True)
-        init_db(directory / "sweeparr.db")
+        added_columns = init_db(directory / "sweeparr.db")
         with get_session() as session:
-            seed_services(session)
+            seed_services(session, added_columns)
             auth.ensure_auth_settings(SettingsStore(session))
         app.state.http = httpx.AsyncClient(timeout=30.0)
         start_scheduler(app)
