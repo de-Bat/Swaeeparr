@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import create_engine, select
@@ -6,7 +7,9 @@ from sqlalchemy.orm import sessionmaker
 
 from sweeparr import scan
 from sweeparr.clients._base import PartialDeleteError
+from sweeparr.clients.jellyfin import JfTitle
 from sweeparr.clients.justwatch import JWTitle
+from sweeparr.clients.radarr import RadarrMovie
 from sweeparr.deleter import DeleteOutcome, DeleteRequest, delete_items
 from sweeparr.domain import LocalMedia, Offer, Res, local_to_json
 from sweeparr.http import UpstreamError
@@ -20,8 +23,14 @@ def nf(presentation=Res.HD, subs=("he",), seasons=None, sid="netflix"):
 
 
 class FakeJellyfin:
-    def __init__(self, error=None):
+    def __init__(self, error=None, item=None, item_error=None):
         self.error, self.refreshes = error, 0
+        self.item, self.item_error = item, item_error
+
+    async def movie_item(self, jellyfin_id):
+        if self.item_error:
+            raise self.item_error
+        return self.item
 
     async def refresh(self):
         self.refreshes += 1
@@ -49,6 +58,9 @@ class FakeJW:
 class FakeRadarr:
     def __init__(self, fail=None):
         self.fail, self.calls = fail or {}, []
+
+    async def movies_info(self):
+        return {100: RadarrMovie(11, NOW - timedelta(days=40), None, None)}
 
     async def delete_files_and_unmonitor(self, movie_id, *, add_exclusion):
         self.calls.append((movie_id, add_exclusion))
@@ -363,3 +375,91 @@ async def test_whole_series_non_upstream_error_in_seasons_with_files_skips(sf):
     (o,) = await run(sf, mk(FakeJW([nf(seasons={1, 2})]), sonarr=sonarr), series=[tid])
     assert o.status == "skipped" and o.message.startswith("could not re-check: KeyError")
     assert sonarr.series == [] and len(unit_ids(sf)) == 2
+
+
+# ---- rule-aware re-check -----------------------------------------------------------------------
+
+NOW = datetime.now(UTC).replace(tzinfo=None)
+
+
+def jf_item(subs=False):
+    local = LocalMedia(Res.HD, False, 1000, subs, ["eng"])
+    return JfTitle("jf1", "movie", "Movie100", None, 2020, 100, None, None, "", False, [(None, local)])
+
+
+def add_sub_movie(sf, rules=("subtitles",), never_suggest=False, radarr_id=11):
+    tid, uid = add_movie(sf, radarr_id=radarr_id)
+    with sf() as s:
+        s.get(Title, tid).jellyfin_id = "jf1"
+        u = s.get(Unit, uid)
+        u.rules_json, u.never_suggest = list(rules) if rules is not None else None, never_suggest
+        s.commit()
+    return tid, uid
+
+
+def sub_mk(item=None, enabled=True, **kw):
+    c = mk(jw=FakeJW(offers=[]), jellyfin=FakeJellyfin(item=item or jf_item(), **kw))
+    c.subtitle_rule = (enabled, 30)
+    return c
+
+
+async def test_subtitle_only_unit_deletes_after_fresh_recheck(sf):
+    tid, uid = add_sub_movie(sf)
+    radarr = FakeRadarr()
+    c = sub_mk()
+    c.radarr = radarr
+    out = await run(sf, c, [uid])
+    assert out == [DeleteOutcome(uid, tid, "deleted", "deleted", 1000)]
+    assert radarr.calls == [(11, False)]
+    (h,) = history(sf)
+    assert h.service_name == "No Hebrew subtitles"
+
+
+async def test_subtitle_unit_skipped_when_subs_appeared(sf):
+    tid, uid = add_sub_movie(sf)
+    radarr = FakeRadarr()
+    c = sub_mk(item=jf_item(subs=True))
+    c.radarr = radarr
+    (o,) = await run(sf, c, [uid])
+    assert (o.status, o.message) == ("skipped", "re-check: Hebrew subtitles present")
+    assert radarr.calls == [] and unit_ids(sf) == [uid]
+
+
+async def test_v1_unit_without_rules_json_uses_streaming(sf):
+    tid, uid = add_sub_movie(sf, rules=None)
+    c = sub_mk()
+    c.justwatch = FakeJW()
+    (o,) = await run(sf, c, [uid])
+    assert o.status == "deleted"
+    assert history(sf)[0].service_name == "Netflix"
+
+
+async def test_subtitle_recheck_error_skips_not_aborts(sf):
+    t1, bad = add_sub_movie(sf)
+    t2, good = add_movie(sf, tmdb=200, radarr_id=12)
+    c = sub_mk(item_error=UpstreamError("jellyfin", 503, "down"))
+    c.justwatch = FakeJW()
+    out = await run(sf, c, [bad, good])
+    assert out[0].status == "skipped" and out[0].message.startswith("could not re-check:")
+    assert out[1].status == "deleted"
+
+
+async def test_subtitle_rule_disabled_skips(sf):
+    tid, uid = add_sub_movie(sf)
+    (o,) = await run(sf, sub_mk(enabled=False), [uid])
+    assert (o.status, o.message) == ("skipped", "re-check: subtitle rule disabled")
+
+
+async def test_subtitle_unit_never_suggest_skips(sf):
+    tid, uid = add_sub_movie(sf, never_suggest=True)
+    (o,) = await run(sf, sub_mk(), [uid])
+    assert (o.status, o.message) == ("skipped", "re-check: never suggest")
+
+
+async def test_both_rules_deletes_when_streaming_gone_but_subtitles_hold(sf):
+    tid, uid = add_sub_movie(sf, rules=("streaming", "subtitles"))
+    c = sub_mk()
+    c.justwatch = FakeJW(offers=[])
+    (o,) = await run(sf, c, [uid])
+    assert o.status == "deleted"
+    assert history(sf)[0].service_name == "No Hebrew subtitles"

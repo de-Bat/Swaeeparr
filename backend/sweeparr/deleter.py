@@ -14,6 +14,9 @@ from sweeparr.clients._base import PartialDeleteError
 from sweeparr.domain import Evaluation, Offer, Verdict, local_from_json
 from sweeparr.http import UpstreamError
 from sweeparr.models import History, Title, Unit
+from sweeparr.rules import NEVER_SUGGEST, STREAMING_RULE, SUBTITLE_RULE
+
+SUBTITLE_SERVICE_NAME = "No Hebrew subtitles"
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +68,54 @@ class _Batch:
                 self.recheck_cache[t.id] = f"could not re-check: {_describe(exc)}"
         return self.recheck_cache[t.id]
 
+    async def recheck_subtitles(self, t: Title) -> Evaluation | str:
+        """Subtitle rule on fresh Jellyfin + Radarr + Bazarr data, or an error message."""
+        c = self.clients
+        try:
+            item = await c.jellyfin.movie_item(t.jellyfin_id)
+            if item is None or not item.units:
+                return "could not re-check: movie not found in Jellyfin"
+            rmovie = (await c.radarr.movies_info()).get(t.tmdb_id) if t.tmdb_id is not None else None
+            if rmovie is None:
+                return "could not re-check: movie not found in Radarr"
+            local = item.units[0][1]
+            bazarr_subs = None
+            if c.bazarr is not None and local.local_hebrew_subs is not True:
+                bazarr_subs = await c.bazarr.has_subs("movie", t.radarr_id)
+                if bazarr_subs is not None:
+                    local.local_hebrew_subs = bazarr_subs
+            return scan.subtitle_evaluation(c, local, rmovie, item.date_created, bazarr_subs)
+        except Exception as exc:  # read-only step: any failure skips this item, never the batch
+            return f"could not re-check: {_describe(exc)}"
+
+    async def recheck_unit(self, t: Title, u: Unit) -> Evaluation | str:
+        """A passing REMOVE evaluation if any matched rule still holds on fresh data, else why not."""
+        rules = u.rules_json if u.rules_json is not None else [STREAMING_RULE]  # v1 rows
+        reasons: list[str] = []
+        if STREAMING_RULE in rules:
+            offers = await self.recheck(t)
+            if isinstance(offers, str):
+                reasons.append(offers)
+            else:
+                ev = self.evaluate(t, u, offers)
+                if ev.verdict == Verdict.REMOVE:
+                    return ev
+                reasons.append(f"re-check: {ev.reason}")
+        if SUBTITLE_RULE in rules:
+            if t.kind != "movie" or not self.clients.subtitle_rule[0]:
+                reasons.append("re-check: subtitle rule disabled")
+            elif u.never_suggest:
+                reasons.append(f"re-check: {NEVER_SUGGEST}")
+            else:
+                sub = await self.recheck_subtitles(t)
+                if isinstance(sub, str):
+                    reasons.append(sub)
+                elif sub.verdict == Verdict.REMOVE:
+                    return sub
+                else:
+                    reasons.append(f"re-check: {sub.reason}")
+        return "; ".join(reasons) or "re-check: no matching rule"
+
     def evaluate(self, t: Title, u: Unit, offers: list[Offer]) -> Evaluation:
         ev = scan.evaluate_unit(
             u,
@@ -84,7 +135,7 @@ class _Batch:
 
     def service_name(self, ev: Evaluation) -> str | None:
         if ev.offer is None:
-            return None
+            return SUBTITLE_SERVICE_NAME  # only the subtitle rule yields REMOVE without an offer
         svc = self.services.get(ev.offer.service_id)
         return svc.name if svc else None
 
@@ -171,13 +222,9 @@ class _Batch:
         if problem:
             self.add(unit_id, t.id, "skipped", problem)
             return
-        offers = await self.recheck(t)
-        if isinstance(offers, str):
-            self.add(unit_id, t.id, "skipped", offers)
-            return
-        ev = self.evaluate(t, u, offers)
-        if ev.verdict != Verdict.REMOVE:
-            self.add(unit_id, t.id, "skipped", f"re-check: {ev.reason}")
+        ev = await self.recheck_unit(t, u)
+        if isinstance(ev, str):
+            self.add(unit_id, t.id, "skipped", ev)
             return
 
         if t.kind == "movie":

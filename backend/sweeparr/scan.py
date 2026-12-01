@@ -166,6 +166,21 @@ async def _fetch_offers(clients: Clients, t: JfTitle) -> list[Offer]:
     return []
 
 
+def subtitle_evaluation(
+    clients: Clients, local: LocalMedia, rmovie, date_created: datetime | None, bazarr_hebrew: bool | None
+) -> Evaluation:
+    """Subtitle-age rule on one movie; shared by the scan and the deleter's fresh re-check."""
+    return evaluate_subtitle_age(
+        local=local,
+        added=_naive_utc((rmovie.added if rmovie else None) or date_created),
+        now=_now(),
+        days=clients.subtitle_rule[1],
+        original_language=rmovie.original_language if rmovie else None,
+        bazarr_hebrew=bazarr_hebrew,
+        bazarr_connected=clients.bazarr is not None,
+    )
+
+
 async def _run(session, clients: Clients) -> ScanResult:
     result = ScanResult()
     try:
@@ -248,15 +263,7 @@ async def _run(session, clients: Clients) -> ScanResult:
             ev = evaluate_unit(unit, local, offers, services, season=season, managed=managed)
             sub_ev = None
             if sub_enabled and t.kind == "movie" and managed and not unit.never_suggest:
-                sub_ev = evaluate_subtitle_age(
-                    local=local,
-                    added=_naive_utc((rmovie.added if rmovie else None) or t.date_created),
-                    now=_now(),
-                    days=sub_days,
-                    original_language=rmovie.original_language if rmovie else None,
-                    bazarr_hebrew=bazarr_subs,
-                    bazarr_connected=clients.bazarr is not None,
-                )
+                sub_ev = subtitle_evaluation(clients, local, rmovie, t.date_created, bazarr_subs)
             ev, matched = combine(ev, sub_ev)
             unit.rules_json = matched
             unit.size_bytes = local.size_bytes
