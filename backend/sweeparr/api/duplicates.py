@@ -109,6 +109,10 @@ async def keep(title_id: int, body: KeepBody, db: Session = Depends(get_db)) -> 
         return _group_view(db, title, group, services_map(db), _mappings(db))
 
 
+class CopyOutcomeView(OutcomeView):
+    copy_id: int | None
+
+
 class DeleteCopiesBody(CamelModel):
     copy_ids: list[int] = Field(default_factory=list)
 
@@ -116,11 +120,12 @@ class DeleteCopiesBody(CamelModel):
 @router.post("/duplicates/delete")
 async def delete(
     body: DeleteCopiesBody, db: Session = Depends(get_db), http=Depends(get_http)
-) -> list[OutcomeView]:
+) -> list[CopyOutcomeView]:
     clients = deps.build_clients(SettingsStore(db), http)
     outcomes = await delete_copies(get_session, clients, body.copy_ids)
     return [
-        OutcomeView(
+        CopyOutcomeView(
+            copy_id=o.copy_id,
             unit_id=o.unit_id,
             title_id=o.title_id,
             status=o.status,

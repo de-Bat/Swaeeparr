@@ -221,7 +221,7 @@ async def test_delete_removes_only_that_file(sf, media):
     tid, (k, e) = add_group(sf)
     jf = FakeJellyfin(FRESH)
     out = await delete_copies(sf, mk(jf), [e])
-    assert out == [DeleteOutcome(None, tid, "deleted", "deleted", 200)]
+    assert out == [DeleteOutcome(None, tid, "deleted", "deleted", 200, copy_id=e)]
     assert media.is_dir() and files(media) == ["Dune.2160p.mkv"]
     assert jf.refreshes == 1
     assert [c.id for c in rows(sf, Copy)] == [k]
@@ -295,6 +295,7 @@ async def test_delete_unknown_copy_id_and_empty_item_id(sf, media):
         s.commit()
     jf = FakeJellyfin([FRESH[0], ci("", EXTRA, size=200)])
     out = await delete_copies(sf, mk(jf), [9999, e])
+    assert [o.copy_id for o in out] == [9999, e]
     assert [(o.status, o.message) for o in out] == [
         ("skipped", "copy not found (rescanned?)"),
         ("skipped", "copy has no Jellyfin id"),
@@ -344,9 +345,9 @@ def test_delete_endpoint_http(authed, media, monkeypatch):
     assert r.status_code == 200
     assert r.json() == [
         {"unitId": None, "titleId": tid, "status": "deleted", "message": "deleted",
-         "freedBytes": 200},
+         "freedBytes": 200, "copyId": e},
         {"unitId": None, "titleId": 0, "status": "skipped",
-         "message": "copy not found (rescanned?)", "freedBytes": 0},
+         "message": "copy not found (rescanned?)", "freedBytes": 0, "copyId": 9999},
     ]
     assert files(media) == ["Dune.2160p.mkv"]
 

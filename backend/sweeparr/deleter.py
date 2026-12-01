@@ -45,6 +45,7 @@ class DeleteOutcome:
     status: Literal["deleted", "skipped", "failed"]
     message: str
     freed_bytes: int
+    copy_id: int | None = None  # duplicate-copy deletes only
 
 
 class _Batch:
@@ -406,6 +407,12 @@ class _CopyBatch:
         return mapped is not None and mapped.resolve(strict=False) == local
 
     async def delete_copy(self, copy_id: int) -> None:
+        before = len(self.batch.outcomes)
+        await self._delete_copy(copy_id)
+        for o in self.batch.outcomes[before:]:
+            o.copy_id = copy_id
+
+    async def _delete_copy(self, copy_id: int) -> None:
         b = self.batch
         row = self.session.get(Copy, copy_id)
         if row is None:

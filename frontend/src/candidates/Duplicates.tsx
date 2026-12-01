@@ -203,11 +203,8 @@ export default function Duplicates() {
       apiSend<DeleteOutcome[]>("POST", "/duplicates/delete", { copyIds: selectedCopies.map(({ c }) => c.copyId) }),
     onSuccess: (outcomes) => {
       for (const o of outcomes) {
-        const name =
-          selectedCopies
-            .filter(({ g }) => g.titleId === o.titleId)
-            .map(({ c }) => basename(c.path))
-            .join(", ") || `title ${o.titleId}`;
+        const copy = selectedCopies.find(({ c }) => c.copyId === o.copyId)?.c;
+        const name = copy ? basename(copy.path) : `title ${o.titleId}`;
         if (o.status === "deleted") push("success", `Deleted ${name} — freed ${formatGB(o.freedBytes)} GB`);
         else
           push(

@@ -106,7 +106,7 @@ describe("Duplicates", () => {
 
   it("delete confirms and reports outcomes", async () => {
     const fetchMock = api([group({})], [
-      { unitId: null, titleId: 10, status: "deleted", message: "ok", freedBytes: 5_000_000_000 },
+      { unitId: null, titleId: 10, copyId: 2, status: "deleted", message: "ok", freedBytes: 5_000_000_000 },
     ]);
     wrap(<Duplicates />);
     await userEvent.click(await screen.findByRole("checkbox"));
@@ -123,6 +123,23 @@ describe("Duplicates", () => {
     expect(JSON.parse(String(calls(fetchMock, "POST", "/duplicates/delete")[0][1]?.body))).toEqual({
       copyIds: [2],
     });
+  });
+
+  it("pairs mixed outcomes of one title to their own copy", async () => {
+    const two = group({});
+    (two.copies as { deletable: boolean; reason: string | null }[])[2].deletable = true;
+    (two.copies as { deletable: boolean; reason: string | null }[])[2].reason = null;
+    api([two], [
+      { unitId: null, titleId: 10, copyId: 2, status: "deleted", message: "ok", freedBytes: 5_000_000_000 },
+      { unitId: null, titleId: 10, copyId: 3, status: "skipped", message: "managed by Radarr", freedBytes: 0 },
+    ]);
+    wrap(<Duplicates />);
+    await userEvent.click(await screen.findByLabelText("Select Alpha.1080p.mkv"));
+    await userEvent.click(screen.getByLabelText("Select Alpha.sd.mkv"));
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await screen.findByText("Deleted Alpha.1080p.mkv — freed 5.0 GB");
+    expect(screen.getByText("Skipped Alpha.sd.mkv: managed by Radarr")).toBeInTheDocument();
   });
 
   it("stacks groups as cards on mobile", async () => {

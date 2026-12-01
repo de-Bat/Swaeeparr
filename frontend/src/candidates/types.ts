@@ -61,6 +61,8 @@ export interface DeleteOutcome {
   status: "deleted" | "skipped" | "failed";
   message: string;
   freedBytes: number;
+  /** Set by POST /duplicates/delete only. */
+  copyId?: number | null;
 }
 
 export function unitLabel(u: CandidateUnit): string {
