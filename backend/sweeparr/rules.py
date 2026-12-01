@@ -1,6 +1,7 @@
 """Pure rule engine: decides whether local media can be removed. No I/O."""
 
 from dataclasses import replace
+from datetime import datetime, timedelta
 
 from sweeparr.domain import (
     Check,
@@ -14,10 +15,14 @@ from sweeparr.domain import (
 )
 
 _V, _A, _U, _F = Confidence.VERIFIED, Confidence.ASSUMED, Confidence.UNKNOWN, Confidence.FAIL
-_VERDICT_RANK = {Verdict.REMOVE: 2, Verdict.LIKELY: 1, Verdict.KEEP: 0}
+_VERDICT_RANK = {Verdict.REMOVE: 2, Verdict.LIKELY: 1, Verdict.KEEP: 0, Verdict.NOT_CANDIDATE: -1}
 CONFIRMED = "confirmed by you"
 NOT_MANAGED = "not managed by Radarr/Sonarr"
 NEVER_SUGGEST = "never suggest"
+SUBTITLE_RULE = "subtitles"
+STREAMING_RULE = "streaming"
+_HEBREW_LANG_NAMES = frozenset({"hebrew"})
+_HEBREW_AUDIO_CODES = frozenset({"he", "iw", "heb"})
 
 
 def res_from_width(width: int) -> Res:
@@ -147,3 +152,69 @@ def evaluate(
     else:
         reason = _first_reason(checks) or ""
     return Evaluation(verdict, offer, checks, reason)
+
+
+def _keep(reason: str) -> Evaluation:
+    return Evaluation(Verdict.NOT_CANDIDATE, None, [], reason)
+
+
+def evaluate_subtitle_age(
+    *,
+    local: LocalMedia | None,
+    added: datetime | None,
+    now: datetime,
+    days: int,
+    original_language: str | None,
+    bazarr_hebrew: bool | None,
+    bazarr_connected: bool,
+) -> Evaluation:
+    """Movie in library > `days` with no Hebrew subtitles. Missing data = keep."""
+    if local is None:
+        return _keep("Hebrew subtitles unknown")
+
+    audio = local.audio_langs
+    if original_language in _HEBREW_LANG_NAMES or (
+        audio is not None and any(a.lower() in _HEBREW_AUDIO_CODES for a in audio)
+    ):
+        return _keep("Hebrew-language movie")
+    if original_language is None and audio is None:
+        return _keep("Language unknown")
+
+    if local.local_hebrew_subs is True:
+        return _keep("Hebrew subtitles present")
+    if local.local_hebrew_subs is None:
+        return _keep("Hebrew subtitles unknown")
+    if bazarr_connected:
+        if bazarr_hebrew is True:
+            return _keep("Bazarr reports Hebrew subtitles")
+        if bazarr_hebrew is None:
+            return _keep("Hebrew subtitles unknown")
+
+    if added is None:
+        return _keep("Added date unknown")
+    age = (now - added).days
+    if now - added <= timedelta(days=days):
+        return _keep(f"In library {age} of {days} days")
+
+    reason = f"No Hebrew subtitles after {days} days"
+    return Evaluation(Verdict.REMOVE, None, [Check("subtitles", _V, reason)], reason)
+
+
+def combine(streaming: Evaluation, subtitle: Evaluation | None) -> tuple[Evaluation, list[str]]:
+    """Merge streaming and subtitle verdicts; returns (result, matched rule names)."""
+    if subtitle is None or streaming.reason in (NEVER_SUGGEST, NOT_MANAGED):
+        matched = [STREAMING_RULE] if streaming.verdict in (Verdict.REMOVE, Verdict.LIKELY) else []
+        return streaming, matched
+
+    matched = [
+        name
+        for name, ev in ((STREAMING_RULE, streaming), (SUBTITLE_RULE, subtitle))
+        if ev.verdict in (Verdict.REMOVE, Verdict.LIKELY)
+    ]
+    if len(matched) == 2:
+        best = streaming if _VERDICT_RANK[streaming.verdict] >= _VERDICT_RANK[subtitle.verdict] else subtitle
+        reason = streaming.reason + "; " + subtitle.reason
+        return Evaluation(best.verdict, streaming.offer, streaming.checks + subtitle.checks, reason), matched
+    if _VERDICT_RANK[subtitle.verdict] > _VERDICT_RANK[streaming.verdict]:
+        return subtitle, matched
+    return streaming, matched

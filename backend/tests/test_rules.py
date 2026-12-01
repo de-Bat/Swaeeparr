@@ -10,7 +10,15 @@ from sweeparr.domain import (
     ServiceSettings,
     Verdict,
 )
-from sweeparr.rules import evaluate, res_from_width
+from datetime import datetime, timedelta
+
+from sweeparr.rules import (
+    NEVER_SUGGEST,
+    combine,
+    evaluate,
+    evaluate_subtitle_age,
+    res_from_width,
+)
 
 SERVICES = {
     "netflix": ServiceSettings("netflix", "Netflix", True, "yes", True),
@@ -247,3 +255,69 @@ def test_keep_reason_is_first_non_verified():
 )
 def test_res_from_width(width, expected):
     assert res_from_width(width) == expected
+
+
+NOW = datetime(2026, 12, 1)
+
+
+def _sub(*, subs=False, audio=("eng",), added_days=31, orig="english", bazarr=None, connected=True, has_local=True):
+    loc = LocalMedia(res=Res.HD, hdr=False, size_bytes=1, local_hebrew_subs=subs, audio_langs=list(audio) if audio is not None else None)
+    return evaluate_subtitle_age(
+        local=loc if has_local else None,
+        added=None if added_days is None else NOW - timedelta(days=added_days),
+        now=NOW,
+        days=30,
+        original_language=orig,
+        bazarr_hebrew=bazarr,
+        bazarr_connected=connected,
+    )
+
+
+@pytest.mark.parametrize(
+    "kwargs,verdict,reason",
+    [
+        (dict(bazarr=False), Verdict.REMOVE, "No Hebrew subtitles after 30 days"),
+        (dict(bazarr=False, added_days=30), Verdict.NOT_CANDIDATE, "In library 30 of 30 days"),
+        (dict(bazarr=False, audio=("heb",)), Verdict.NOT_CANDIDATE, "Hebrew-language movie"),
+        (dict(bazarr=False, orig="hebrew"), Verdict.NOT_CANDIDATE, "Hebrew-language movie"),
+        (dict(subs=True), Verdict.NOT_CANDIDATE, "Hebrew subtitles present"),
+        (dict(bazarr=True), Verdict.NOT_CANDIDATE, "Bazarr reports Hebrew subtitles"),
+        (dict(bazarr=None), Verdict.NOT_CANDIDATE, "Hebrew subtitles unknown"),
+        (dict(connected=False), Verdict.REMOVE, "No Hebrew subtitles after 30 days"),
+        (dict(has_local=False), Verdict.NOT_CANDIDATE, "Hebrew subtitles unknown"),
+        (dict(subs=None), Verdict.NOT_CANDIDATE, "Hebrew subtitles unknown"),
+        (dict(bazarr=False, added_days=None), Verdict.NOT_CANDIDATE, "Added date unknown"),
+        (dict(bazarr=False, orig=None, audio=None), Verdict.NOT_CANDIDATE, "Language unknown"),
+        (dict(bazarr=False, orig=None), Verdict.REMOVE, "No Hebrew subtitles after 30 days"),
+    ],
+)
+def test_subtitle_age(kwargs, verdict, reason):
+    ev = _sub(**kwargs)
+    assert (ev.verdict, ev.reason) == (verdict, reason)
+    if verdict == Verdict.REMOVE:
+        assert [c.name for c in ev.checks] == ["subtitles"]
+        assert ev.checks[0].confidence == Confidence.VERIFIED
+
+
+def test_combine_both_match():
+    s = Evaluation(Verdict.REMOVE, None, [], "Streaming on X")
+    b = _sub(bazarr=False)
+    ev, rules = combine(s, b)
+    assert rules == ["streaming", "subtitles"]
+    assert ev.verdict == Verdict.REMOVE
+    assert ev.reason == "Streaming on X; No Hebrew subtitles after 30 days"
+
+
+def test_combine_subtitle_only_and_none():
+    s = Evaluation(Verdict.NOT_CANDIDATE, None, [], "Not available on a subscribed service")
+    ev, rules = combine(s, _sub(bazarr=False))
+    assert (ev.verdict, rules) == (Verdict.REMOVE, ["subtitles"])
+    ev, rules = combine(s, None)
+    assert (ev.verdict, rules) == (Verdict.NOT_CANDIDATE, [])
+
+
+def test_combine_never_suggest_wins():
+    s = Evaluation(Verdict.KEEP, None, [], NEVER_SUGGEST)
+    ev, rules = combine(s, _sub(bazarr=False))
+    assert ev.verdict == Verdict.KEEP and ev.reason == NEVER_SUGGEST
+    assert rules == []
