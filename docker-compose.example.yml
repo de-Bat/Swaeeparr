@@ -8,14 +8,35 @@ services:
       - TZ=Asia/Jerusalem
     volumes:
       - ./config:/config
-      # Duplicates finder: the movies folder, read-write, so Sweeparr can delete extra copies.
-      # Use the path Jellyfin sees (or add a mapping in Settings > General > Media path mappings).
-      - /srv/media/movies:/media/movies
+      # Optional, for deleting duplicate copies: movies folder, read-write. Then add a mapping in
+      # Settings > General > Media path mappings.
+      # - /srv/media/movies:/media/movies
     ports:
       - "7979:7979"
     networks:
       - arr
     restart: unless-stopped
+
+  # Optional cleanup tools (Settings > Connect). Uncomment and adjust.
+  # cleanuparr:
+  #   image: ghcr.io/cleanuparr/cleanuparr:latest
+  #   container_name: cleanuparr
+  #   volumes:
+  #     - ./cleanuparr:/config
+  #   networks:
+  #     - arr
+  #   restart: unless-stopped
+  #
+  # qbit_manage:
+  #   image: ghcr.io/stuffanthings/qbit_manage:latest
+  #   container_name: qbit_manage
+  #   environment:
+  #     - QBT_WEB_SERVER=true   # required: Sweeparr talks to its web API
+  #   volumes:
+  #     - ./qbit_manage:/config
+  #   networks:
+  #     - arr
+  #   restart: unless-stopped
 
 networks:
   arr:

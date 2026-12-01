@@ -36,6 +36,46 @@ Use a normal login or the API key when proxying.
    each, and set the Hebrew-subtitle default (yes / usually / unknown). Everything starts unticked.
 3. Run a scan from Candidates (or let the schedule do it).
 
+### Dashboard
+
+The Dashboard (the landing page) shows what you can reclaim (Remove and Likely remove), the
+space taken by duplicate copies, "Freed (30d)" (the size of everything Sweeparr itself deleted
+in the last 30 days, from History), the status of connected cleanup tools, and streaming-service
+badges on titles. Badges are informational: only services you tick as subscribed count for
+deletions. Netflix, Disney+ and Apple TV+ are shown by default.
+
+### Cleanup tools (optional)
+
+Sweeparr can show and control Cleanuparr and qbit_manage from **Settings, Connect**. Both are
+**off by default**: tick "Enabled in Sweeparr" on a tool to use it. Turning it off again stops
+all calls and hides the tool; it never changes the tool's own settings.
+
+- **Cleanuparr**: enter its URL and API key. The key is in Cleanuparr's account settings.
+  Cleanuparr's sign-in and trusted-network settings are hidden in Sweeparr; edit them in
+  Cleanuparr.
+- **qbit_manage**: enable its web API by starting it with `QBT_WEB_SERVER=true`, then enter
+  its URL. Sweeparr exchanges its config as JSON. Categories, trackers, no-hardlinks and
+  qBittorrent credentials are edited in qbit_manage itself. A manual run from Sweeparr follows
+  qbit_manage's own `dry_run` / `skip_cleanup` config, which default to the safe values.
+
+Status refreshes every 5 minutes on the server. Settings saves send only the fields you
+changed, re-read the tool afterwards, and tell you about any field the tool stored differently.
+Turning off a dry run, destructive share-limit actions or delete-content options asks for
+confirmation first.
+
+**Version caveat:** the adapters were built from the source of Cleanuparr v2.11.3 (supported
+major 2) and qbit_manage v5.0.0 (supported major 5), not from live instances. If the tool's
+major version differs, or its settings have a shape Sweeparr did not record, Sweeparr shows the
+tool read-only and will not write to it. Details are in `docs/superpowers/notes/`.
+
+### Subtitle rule
+
+Settings, Rules. **Off by default.** When enabled, movies still without Hebrew subtitles X days
+after being added (default 30; age comes from Radarr's "added" date, falling back to
+Jellyfin's DateCreated) become removal candidates. Hebrew-language movies (Radarr original
+language, or any local audio track in Hebrew) are skipped, and Bazarr is consulted when
+connected. Missing or ambiguous data keeps the movie.
+
 ### Duplicates: mounting the movies folder
 
 Duplicate copies (extra files of a movie that Radarr does not track) are deleted by Sweeparr
@@ -102,7 +142,16 @@ The key is shown in Settings.
           format: bytes
         - field: likelyCount
           label: Likely
+        - field: duplicatesBytes
+          label: Duplicates
+          format: bytes
+        - field: freed30dBytes
+          label: Freed (30d)
+          format: bytes
 ```
+
+`duplicatesBytes` is the space taken by deletable duplicate copies; `freed30dBytes` is what
+Sweeparr deleted in the last 30 days.
 
 ## First run checklist
 
@@ -115,6 +164,13 @@ These need the real stack and a browser, and have not been automated:
 - [ ] Connect all services, run a scan, hand-check 5 candidates on the streaming service
       (verdict correct), confirm one Likely remove, delete one Remove movie; verify in Radarr
       (unmonitored, no file), Jellyfin (gone after refresh) and the History row.
+- [ ] Hub tools: enable Cleanuparr and qbit_manage in Settings, Connect. Verify status, stats,
+      run, toggle and a settings save/re-read round-trip against the real instances, and update
+      the test fixtures from the real responses.
+- [ ] Duplicates: with the movies folder mounted and a path mapping added (Test passes), delete
+      one copy of a test movie that has two versions; confirm only that file is gone.
+- [ ] Subtitle rule: enable it and check a movie older than X days with no Hebrew subtitles
+      appears (and a Hebrew-language movie does not).
 - [ ] Lighthouse PWA installability passes on Chrome mobile emulation (production build only;
       the service worker is not registered in dev).
 
