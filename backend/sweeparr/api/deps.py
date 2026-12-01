@@ -69,4 +69,5 @@ def build_clients(store: SettingsStore, http: httpx.AsyncClient) -> Clients:
         tmdb=made["tmdb"],
         bazarr=made["bazarr"],
         jellyseerr=made["jellyseerr"],
+        subtitle_rule=(general.subtitle_rule_enabled, general.subtitle_rule_days),
     )

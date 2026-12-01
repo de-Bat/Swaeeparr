@@ -19,6 +19,8 @@ class GeneralSettings(CamelModel):
     auth_method: Literal["forms", "none"] = "forms"
     local_bypass: bool = False
     allowed_hosts: list[str] = []
+    subtitle_rule_enabled: bool = False
+    subtitle_rule_days: int = 30
 
     @field_validator("allowed_hosts")
     @classmethod
@@ -39,6 +41,13 @@ class GeneralSettings(CamelModel):
             raise ValueError("cache TTL must not be negative")
         return v
 
+    @field_validator("subtitle_rule_days")
+    @classmethod
+    def _sub_days(cls, v: int) -> int:
+        if not 1 <= v <= 3650:
+            raise ValueError("subtitle rule days must be between 1 and 3650")
+        return v
+
     @field_validator("throttle_rate")
     @classmethod
     def _rate(cls, v: float) -> float:
@@ -55,6 +64,8 @@ _KEYS = {
     "auth_method": "auth.method",
     "local_bypass": "auth.local_bypass",
     "allowed_hosts": "auth.allowed_hosts",
+    "subtitle_rule_enabled": "rules.subtitle_enabled",
+    "subtitle_rule_days": "rules.subtitle_days",
 }
 
 

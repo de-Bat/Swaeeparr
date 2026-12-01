@@ -174,6 +174,8 @@ def test_general_settings_and_hook(authed, app):
         "authMethod": "forms",
         "localBypass": False,
         "allowedHosts": [],
+        "subtitleRuleEnabled": False,
+        "subtitleRuleDays": 30,
     }
     seen = []
     app.state.on_general_saved = seen.append

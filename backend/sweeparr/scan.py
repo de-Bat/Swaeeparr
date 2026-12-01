@@ -21,8 +21,9 @@ from sweeparr.domain import (
     offer_to_json,
 )
 from sweeparr.http import UpstreamError
-from sweeparr.models import Service, Title, Unit
-from sweeparr.rules import evaluate
+from sweeparr.duplicates import suggest_keep
+from sweeparr.models import Copy, Service, Title, Unit
+from sweeparr.rules import combine, evaluate, evaluate_subtitle_age
 from sweeparr.settings_store import SettingsStore
 
 log = logging.getLogger(__name__)
@@ -39,6 +40,7 @@ class Clients:
     tmdb: Any = None
     bazarr: Any = None
     jellyseerr: Any = None
+    subtitle_rule: tuple[bool, int] = (False, 30)  # (enabled, days)
 
 
 @dataclass
@@ -101,6 +103,54 @@ def evaluate_unit(
     return ev
 
 
+def _normalise(path: str) -> str:
+    return path.replace("\\", "/").rstrip("/").casefold()
+
+
+def _same_file(jf_path: str, radarr_path: str | None) -> bool:
+    """Compare `movie folder/filename` so Docker path mappings do not matter."""
+    if not radarr_path:
+        return False
+    tail = lambda p: "/".join(_normalise(p).split("/")[-2:])  # noqa: E731
+    return tail(jf_path) == tail(radarr_path)
+
+
+def _naive_utc(dt: datetime | None) -> datetime | None:
+    if dt is not None and dt.tzinfo is not None:
+        return dt.astimezone(UTC).replace(tzinfo=None)
+    return dt
+
+
+def _sync_copies(session, title_id: int, t: JfTitle, radarr_path: str | None) -> None:
+    old = {
+        c.jellyfin_item_id: c for c in session.scalars(select(Copy).where(Copy.title_id == title_id))
+    }
+    chosen = {c.jellyfin_item_id: (c.keep, c.keep_by_user) for c in old.values() if c.keep_by_user}
+    for c in old.values():
+        session.delete(c)
+    session.flush()
+    rows = [
+        Copy(
+            title_id=title_id,
+            jellyfin_item_id=ci.item_id,
+            path=ci.path,
+            res=int(ci.res),
+            hdr=ci.hdr,
+            hebrew_subs=ci.hebrew_subs,
+            size_bytes=ci.size_bytes,
+            tracked=_same_file(ci.path, radarr_path),
+        )
+        for ci in t.copies
+    ]
+    suggested = suggest_keep(rows)
+    for r in rows:
+        if r.jellyfin_item_id in chosen:
+            r.keep, r.keep_by_user = chosen[r.jellyfin_item_id][0], True
+        else:
+            r.keep, r.keep_by_user = r is suggested, False
+        session.add(r)
+
+
 async def _fetch_offers(clients: Clients, t: JfTitle) -> list[Offer]:
     jw = await clients.justwatch.find(
         t.kind,
@@ -121,7 +171,7 @@ async def _run(session, clients: Clients) -> ScanResult:
     try:
         await _resolve_providers(session, clients)
         library = await clients.jellyfin.library()
-        movie_map = await clients.radarr.movies_by_tmdb() if clients.radarr is not None else {}
+        movie_info = await clients.radarr.movies_info() if clients.radarr is not None else {}
         series_map = await clients.sonarr.series_by_tvdb() if clients.sonarr is not None else {}
     except UpstreamError as exc:
         result.error = str(exc)
@@ -149,7 +199,8 @@ async def _run(session, clients: Clients) -> ScanResult:
         row.tmdb_id, row.tvdb_id, row.imdb_id = t.tmdb_id, t.tvdb_id, t.imdb_id
         row.poster_url, row.ended = t.poster_url, t.ended
         if t.kind == "movie":
-            row.radarr_id = movie_map.get(t.tmdb_id) if t.tmdb_id is not None else None
+            rm = movie_info.get(t.tmdb_id) if t.tmdb_id is not None else None
+            row.radarr_id = rm.id if rm else None
             row.sonarr_id = None
         else:
             row.sonarr_id = series_map.get(t.tvdb_id) if t.tvdb_id is not None else None
@@ -170,6 +221,8 @@ async def _run(session, clients: Clients) -> ScanResult:
             continue
 
         arr_id = row.radarr_id if t.kind == "movie" else row.sonarr_id
+        rmovie = movie_info.get(t.tmdb_id) if t.kind == "movie" and t.tmdb_id is not None else None
+        sub_enabled, sub_days = clients.subtitle_rule
         managed = arr_id is not None
         bazarr_subs: bool | None = None
         bazarr_done = False
@@ -193,6 +246,19 @@ async def _run(session, clients: Clients) -> ScanResult:
                 unit = Unit(title_id=row.id, season=season)
                 session.add(unit)
             ev = evaluate_unit(unit, local, offers, services, season=season, managed=managed)
+            sub_ev = None
+            if sub_enabled and t.kind == "movie" and managed and not unit.never_suggest:
+                sub_ev = evaluate_subtitle_age(
+                    local=local,
+                    added=_naive_utc((rmovie.added if rmovie else None) or t.date_created),
+                    now=_now(),
+                    days=sub_days,
+                    original_language=rmovie.original_language if rmovie else None,
+                    bazarr_hebrew=bazarr_subs,
+                    bazarr_connected=clients.bazarr is not None,
+                )
+            ev, matched = combine(ev, sub_ev)
+            unit.rules_json = matched
             unit.size_bytes = local.size_bytes
             unit.local_json = local_to_json(local)
             unit.offers_json = offers_json
@@ -201,6 +267,8 @@ async def _run(session, clients: Clients) -> ScanResult:
             unit.reason = ev.reason
             unit.evaluated_at = _now()
             result.units += 1
+        if t.kind == "movie":
+            _sync_copies(session, row.id, t, rmovie.file_path if rmovie else None)
         for season, unit in units.items():
             if season not in seen:
                 session.delete(unit)

@@ -1,13 +1,16 @@
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from sweeparr.clients.jellyfin import JfTitle
+from sweeparr.clients.radarr import RadarrMovie
 from sweeparr.clients.justwatch import JWTitle
 from sweeparr.domain import (
     Check,
+    CopyInfo,
     Confidence,
     LocalMedia,
     Offer,
@@ -20,9 +23,14 @@ from sweeparr.domain import (
     offer_to_json,
 )
 from sweeparr.http import UpstreamError
-from sweeparr.models import Base, Service, Title, Unit
+from sweeparr.models import Base, Copy, Service, Title, Unit
 from sweeparr.scan import Clients, run_scan
 from sweeparr.settings_store import seed_services
+
+
+def _radarr_movie(i, over):
+    base = {"id": i, "added": None, "original_language": None, "file_path": None}
+    return RadarrMovie(**{**base, **over})
 
 
 def media(res=Res.HD, hdr=False, subs=None):
@@ -84,11 +92,12 @@ class FakeTmdb:
 
 
 class FakeRadarr:
-    def __init__(self, m):
-        self.m = m
+    def __init__(self, m, extra=None):
+        """m: tmdb -> radarr id; extra: tmdb -> dict of RadarrMovie overrides."""
+        self.m, self.extra = m, extra or {}
 
-    async def movies_by_tmdb(self):
-        return self.m
+    async def movies_info(self):
+        return {t: _radarr_movie(i, self.extra.get(t, {})) for t, i in self.m.items()}
 
 
 class FakeSonarr:
@@ -349,3 +358,113 @@ def test_json_round_trips():
     assert local_from_json(local_to_json(m)) == m
     c = Check("hdr", Confidence.ASSUMED, "r")
     assert check_from_json(check_to_json(c)) == c
+
+
+# ---- subtitle rule, rules_json, copies -------------------------------------------------------
+
+NOW = datetime.now(UTC).replace(tzinfo=None)
+
+
+def sub_clients(titles, *, days_old=40, subs=False, original=None, jw=None, enabled=True, **kw):
+    local = media(subs=subs)
+    local.audio_langs = ["eng"]
+    for t in titles:
+        t.units = [(None, local)]
+    radarr = FakeRadarr(
+        {100: 11}, {100: {"added": NOW - timedelta(days=days_old), "original_language": original}}
+    )
+    c = clients(titles, jw or FakeJW(offers=[]), radarr=radarr, **kw)
+    c.subtitle_rule = (enabled, 30)
+    return c
+
+
+async def test_subtitle_rule_marks_old_movie_remove(sf):
+    await run_scan(sf, sub_clients([jf_movie()]))
+    u = units(sf)[0]
+    assert u.verdict == "remove"
+    assert u.rules_json == ["subtitles"]
+
+
+async def test_subtitle_rule_disabled_by_default(sf):
+    c = sub_clients([jf_movie()], enabled=False)
+    await run_scan(sf, c)
+    u = units(sf)[0]
+    assert u.verdict != "remove" or u.rules_json == ["streaming"]
+    assert "subtitles" not in u.rules_json
+    assert Clients(jellyfin=None, justwatch=None).subtitle_rule == (False, 30)
+
+
+async def test_both_rules_recorded(sf):
+    await run_scan(sf, sub_clients([jf_movie()], jw=FakeJW([nf(subs=("he",))])))
+    u = units(sf)[0]
+    assert u.verdict == "remove"
+    assert u.rules_json == ["streaming", "subtitles"]
+
+
+async def test_date_created_fallback_for_age(sf):
+    t = jf_movie()
+    t.date_created = (NOW - timedelta(days=40)).replace(tzinfo=UTC)
+    c = sub_clients([t])
+    c.radarr = FakeRadarr({100: 11})  # no Radarr added date
+    await run_scan(sf, c)
+    assert units(sf)[0].rules_json == ["subtitles"]
+
+
+def _copy(item_id, path, **kw):
+    return CopyInfo(item_id, path, kw.get("res", Res.UHD), False, False, kw.get("size", 5))
+
+
+async def test_copies_written_and_tracked_by_path_suffix(sf):
+    t = jf_movie()
+    t.copies = [
+        _copy("a", r"D:\media\movies\Dune (2021)\Dune.2160p.mkv"),
+        _copy("b", r"D:\media\movies\Dune (2021)\Dune.1080p.mkv"),
+    ]
+    c = sub_clients([t], enabled=False)
+    c.radarr = FakeRadarr({100: 11}, {100: {"file_path": "/movies/Dune (2021)/Dune.2160p.mkv"}})
+    await run_scan(sf, c)
+    with sf() as s:
+        rows = {r.jellyfin_item_id: r for r in s.scalars(select(Copy))}
+    assert rows["a"].tracked is True and rows["b"].tracked is False
+    assert rows["a"].keep is True
+
+
+async def test_keep_by_user_survives_rescan(sf):
+    t = jf_movie()
+    t.copies = [_copy("a", "/m/Dune/a.mkv"), _copy("b", "/m/Dune/b.mkv")]
+    c = sub_clients([t], enabled=False)
+    c.radarr = FakeRadarr({100: 11}, {100: {"file_path": "/x/Dune/a.mkv"}})
+    await run_scan(sf, c)
+    with sf() as s:
+        b = s.scalars(select(Copy).where(Copy.jellyfin_item_id == "b")).one()
+        b.keep, b.keep_by_user = True, True
+        a = s.scalars(select(Copy).where(Copy.jellyfin_item_id == "a")).one()
+        a.keep, a.keep_by_user = False, True
+        s.commit()
+    await run_scan(sf, c)
+    with sf() as s:
+        rows = {r.jellyfin_item_id: r for r in s.scalars(select(Copy))}
+    assert len(rows) == 2
+    assert (rows["a"].keep, rows["a"].keep_by_user) == (False, True)
+    assert (rows["b"].keep, rows["b"].keep_by_user) == (True, True)
+
+
+async def test_subtitle_rule_skips_never_suggest(sf):
+    c = sub_clients([jf_movie()])
+    await run_scan(sf, c)
+    with sf() as s:
+        s.scalars(select(Unit)).one().never_suggest = True
+        s.commit()
+    await run_scan(sf, c)
+    u = units(sf)[0]
+    assert u.verdict != "remove"
+    assert u.rules_json == []
+
+
+async def test_subtitle_rule_skips_unmanaged(sf):
+    c = sub_clients([jf_movie()])
+    c.radarr = FakeRadarr({})
+    await run_scan(sf, c)
+    u = units(sf)[0]
+    assert u.verdict != "remove"
+    assert u.rules_json == []
