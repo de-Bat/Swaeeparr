@@ -6,9 +6,16 @@ from sqlalchemy.orm import Session
 
 from sweeparr.api import deps
 from sweeparr.api.deps import CONNECTION_NAMES, get_db, get_http
-from sweeparr.api.schemas import CamelModel, GeneralSettings, load_general, save_general
+from sweeparr.api.schemas import (
+    CamelModel,
+    GeneralSettings,
+    PathMapping,
+    load_general,
+    save_general,
+)
 from sweeparr.domain import Connection
 from sweeparr.http import UpstreamError
+from sweeparr.media_paths import check_mapping
 from sweeparr.models import Service
 from sweeparr.settings_store import SettingsStore
 
@@ -132,6 +139,26 @@ async def put_general(
     if hook is not None:
         hook(body)
     return body
+
+
+@router.post("/general/media-paths/test")
+async def test_media_paths(
+    body: list[PathMapping] | None = None, db: Session = Depends(get_db)
+) -> list[dict]:
+    """Check each mapping (the posted draft, else the saved ones) is mounted and writable."""
+    mappings = body if body is not None else load_general(SettingsStore(db)).media_path_mappings
+    out = []
+    for m in mappings:
+        problem = check_mapping(m)
+        out.append(
+            {
+                "jellyfinPrefix": m.jellyfin_prefix,
+                "localPrefix": m.local_prefix,
+                "ok": problem is None,
+                "message": problem or "OK",
+            }
+        )
+    return out
 
 
 @router.get("/general/apikey")

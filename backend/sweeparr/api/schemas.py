@@ -11,6 +11,24 @@ class CamelModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
 
+def _norm_prefix(v: str) -> str:
+    """Forward slashes, no trailing slash; a bare root stays "/"."""
+    v = v.strip().replace("\\", "/")
+    return v.rstrip("/") or ("/" if v.startswith("/") else "")
+
+
+class PathMapping(CamelModel):
+    """Jellyfin path prefix -> the same folder as mounted inside Sweeparr."""
+
+    jellyfin_prefix: str
+    local_prefix: str
+
+    @field_validator("jellyfin_prefix", "local_prefix")
+    @classmethod
+    def _prefix(cls, v: str) -> str:
+        return _norm_prefix(v)
+
+
 class GeneralSettings(CamelModel):
     scan_time: str = "03:30"
     cache_ttl_days: int = 7
@@ -21,6 +39,12 @@ class GeneralSettings(CamelModel):
     allowed_hosts: list[str] = []
     subtitle_rule_enabled: bool = False
     subtitle_rule_days: int = 30
+    media_path_mappings: list[PathMapping] = []
+
+    @field_validator("media_path_mappings")
+    @classmethod
+    def _mappings(cls, v: list[PathMapping]) -> list[PathMapping]:
+        return [m for m in v if m.jellyfin_prefix and m.local_prefix]
 
     @field_validator("allowed_hosts")
     @classmethod
@@ -66,6 +90,7 @@ _KEYS = {
     "allowed_hosts": "auth.allowed_hosts",
     "subtitle_rule_enabled": "rules.subtitle_enabled",
     "subtitle_rule_days": "rules.subtitle_days",
+    "media_path_mappings": "media.path_mappings",
 }
 
 
@@ -77,4 +102,7 @@ def load_general(store: SettingsStore) -> GeneralSettings:
 
 def save_general(store: SettingsStore, general: GeneralSettings) -> None:
     for field, key in _KEYS.items():
-        store.put(key, getattr(general, field))
+        value = getattr(general, field)
+        if field == "media_path_mappings":
+            value = [m.model_dump() for m in value]
+        store.put(key, value)

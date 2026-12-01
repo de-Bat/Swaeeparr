@@ -170,27 +170,6 @@ class JellyfinClient:
         items = resp.json().get("Items") or []
         return self._movie(items[0]) if items else None
 
-    async def delete_item(self, item_id: str) -> None:
-        await self._call("DELETE", f"/Items/{item_id}")
-
-    async def can_delete(self) -> bool | None:
-        """Whether the token's user may delete content, else None (unknown).
-
-        The client only holds an API token, which carries no user identity, so
-        the user is resolved from GET /Users: the first administrator
-        (Policy.IsAdministrator) is used and its Policy.EnableContentDeletion
-        returned. Any error or unexpected shape yields None.
-        """
-        try:
-            users = (await self._call("GET", "/Users")).json()
-            admin = next(
-                u for u in users if (u.get("Policy") or {}).get("IsAdministrator") is True
-            )
-            value = admin["Policy"].get("EnableContentDeletion")
-            return value if isinstance(value, bool) else None
-        except (UpstreamError, httpx.HTTPError, ValueError, StopIteration, AttributeError, TypeError):
-            return None
-
     def _title(self, item: dict, kind: str) -> JfTitle:
         ids = item.get("ProviderIds") or {}
         return JfTitle(

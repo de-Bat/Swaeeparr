@@ -36,6 +36,39 @@ Use a normal login or the API key when proxying.
    each, and set the Hebrew-subtitle default (yes / usually / unknown). Everything starts unticked.
 3. Run a scan from Candidates (or let the schedule do it).
 
+### Duplicates: mounting the movies folder
+
+Duplicate copies (extra files of a movie that Radarr does not track) are deleted by Sweeparr
+itself, one exact file at a time. They are never deleted through Jellyfin, because Jellyfin
+removes an item's whole folder, and that folder also holds Radarr's file. Until the movies
+folder is mounted, duplicates are still listed, but each copy shows "Media folder not mounted
+in Sweeparr — see README" and cannot be deleted.
+
+1. Mount your movies folder **read-write** into the Sweeparr container. Use the same path
+   Jellyfin sees if you can, or any path you like (see `docker-compose.example.yml`):
+
+   ```yaml
+   volumes:
+     - /srv/media/movies:/media/movies   # same path as in the Jellyfin container
+   ```
+
+2. In **Settings, General, Media path mappings**, add one row per library folder:
+   - **Jellyfin path prefix**: the folder as Jellyfin reports it, e.g. `/media/movies` (or
+     `D:\Media\Movies` for Jellyfin on Windows).
+   - **Path inside Sweeparr**: where that folder is mounted in the Sweeparr container, e.g.
+     `/media/movies`.
+
+   Click **Test**. It checks that each folder exists and that Sweeparr can write to it (with
+   your `PUID`/`PGID`).
+
+Before deleting a copy, Sweeparr checks that:
+- the path stays inside the mapped folder;
+- it is a regular file, never a directory or symlink;
+- its size matches what Jellyfin reports;
+- it is not Radarr's current file.
+
+If any check fails, the copy is skipped, and the reason is shown.
+
 ## Data caveats
 
 1. **The JustWatch endpoint is unofficial** and may change or break without notice. Results are

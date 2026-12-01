@@ -8,6 +8,9 @@ services:
       - TZ=Asia/Jerusalem
     volumes:
       - ./config:/config
+      # Duplicates finder: the movies folder, read-write, so Sweeparr can delete extra copies.
+      # Use the path Jellyfin sees (or add a mapping in Settings > General > Media path mappings).
+      - /srv/media/movies:/media/movies
     ports:
       - "7979:7979"
     networks:

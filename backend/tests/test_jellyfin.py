@@ -185,30 +185,6 @@ async def test_movie_item_fetches_single(jf):
     assert await jf.movie_item("gone") is None
 
 
-@respx.mock
-async def test_delete_item_calls_delete(jf):
-    route = respx.delete(URL + "/Items/abc").mock(return_value=httpx.Response(204))
-    await jf.delete_item("abc")
-    assert route.called
-
-
-@respx.mock
-async def test_can_delete_reads_policy(jf):
-    users = [
-        {"Id": "u0", "Policy": {"IsAdministrator": False, "EnableContentDeletion": True}},
-        {"Id": "u1", "Policy": {"IsAdministrator": True, "EnableContentDeletion": False}},
-    ]
-    route = respx.get(URL + "/Users").mock(return_value=httpx.Response(200, json=users))
-    assert await jf.can_delete() is False
-    users[1]["Policy"]["EnableContentDeletion"] = True
-    route.mock(return_value=httpx.Response(200, json=users))
-    assert await jf.can_delete() is True
-    route.mock(return_value=httpx.Response(200, json=[{"Id": "x"}]))
-    assert await jf.can_delete() is None
-    route.mock(return_value=httpx.Response(401, text="no"))
-    assert await jf.can_delete() is None
-
-
 def test_local_json_roundtrip_without_audio_langs():
     old = {"res": 1, "hdr": False, "size_bytes": 5, "local_hebrew_subs": None}
     assert local_from_json(old).audio_langs is None
