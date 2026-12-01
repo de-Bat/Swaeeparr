@@ -66,8 +66,10 @@ Body (`CommandRequest`): `config_file` str (default `"config.yml"`, a name insid
   else → 400 `Invalid command: <x>`.
 - A web-API run **ignores the config's `commands:` section**, including `dry_run`
   (`modules/config.py` `process_config_commands`: `_from_web_api` → `self.commands = self.args`), and
-  `dry_run` defaults to **false**. The adapter therefore always sends `dry_run` = the config's
-  `commands.dry_run`, and `true` when that is missing (missing = keep).
+  `dry_run`, `skip_cleanup` and `skip_qb_version_check` default to **false** (`_execute_command`).
+  With `skip_cleanup` false, every run empties old recycle-bin / orphaned files (`config.py`
+  `cleanup_dirs`). The adapter therefore always sends all three from the config's `commands` section;
+  missing `dry_run` / `skip_cleanup` → `true` (missing = keep), missing `skip_qb_version_check` → `false`.
 - **Synchronous:** the response arrives when the run has finished:
   `{status: "success", message, results: [{config_file, stats}]}`. If a run is already in progress:
   `{status: "queued", message, config_file, commands}`. The adapter sends it **once** (no retry — a
@@ -112,6 +114,8 @@ page read-only (dotted settings paths can't address them).
 |---|---|---|
 | `commands.dry_run=false` | scheduled runs really act | `config.yml.sample` |
 | `commands.rem_unregistered=true` | removes unregistered torrents (and their files unless cross-seeded) | `modules/core/remove_unregistered.py` |
+| `commands.share_limits=true` | scheduled runs apply share limits; groups with cleanup / Remove actions remove torrents | `modules/core/share_limits.py` |
+| `settings.rem_unregistered_max_torrents=0` | no per-tracker cap on unregistered removals per run (`> 0` check) | `modules/core/remove_unregistered.py` |
 | `commands.rem_orphaned=true` | moves orphaned files out of the download dir (deleted per `orphaned`) | `modules/core/remove_orphaned.py` |
 | `share_limits.<group>.cleanup=true` | removes torrents **and deletes their contents** once limits are met | sample comment, `modules/core/share_limits.py` |
 | `share_limits.<group>.share_limit_action=RemoveWithContent` | qBittorrent removes torrents and deletes files, bypassing the recycle bin | `SHARE_LIMIT_ACTIONS`, `DESTRUCTIVE_SHARE_LIMIT_ACTIONS` |

@@ -194,6 +194,12 @@ class QbitManageTool:
         "commands.rem_unregistered=true": (
             "Scheduled runs will remove unregistered torrents and their files from qBittorrent"
         ),
+        "commands.share_limits=true": (
+            "Scheduled runs will apply share limits: groups with cleanup on or a Remove action will remove torrents"
+        ),
+        "settings.rem_unregistered_max_torrents=0": (
+            "No limit on how many unregistered torrents one run may remove per tracker"
+        ),
         "commands.rem_orphaned=true": (
             "Scheduled runs will move orphaned files out of the download folder (deleted per the orphaned settings)"
         ),
@@ -315,12 +321,18 @@ class QbitManageTool:
                 return "No commands are enabled in qbit_manage's config"
         else:
             selected = [job_id]
-        # a web-API run ignores the config's commands section, dry_run included: send it explicitly
-        dry_run = commands.get("dry_run")
+        # a web-API run ignores the config's commands section (dry_run, skip_cleanup, ...) and defaults
+        # them to false: send the config's values; unknown dry_run / skip_cleanup = keep (no deletions)
+        def flag(name: str, unknown: bool) -> bool:
+            value = commands.get(name)
+            return value if isinstance(value, bool) else unknown
+
         body = {
             "config_file": await self._config_file(),
             "commands": selected,
-            "dry_run": dry_run if isinstance(dry_run, bool) else True,
+            "dry_run": flag("dry_run", True),
+            "skip_cleanup": flag("skip_cleanup", True),
+            "skip_qb_version_check": flag("skip_qb_version_check", False),
         }
         result = await self._run_once(body)
         if result is None:

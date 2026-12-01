@@ -18,6 +18,7 @@ from sweeparr.tools.base import (
 
 API = "/api/v1"
 CONFIRM = "Dry run off: Fake will really delete files"
+CONFIRM_ZERO = "Interval 0: Fake will run constantly"
 
 
 class FakeTool:
@@ -26,7 +27,7 @@ class FakeTool:
     supported_major = 2
     needs_login = True
     settings_shape = {"general": {"dryRun": "bool", "interval": "int"}}
-    destructive_fields = {"general.dryRun=false": CONFIRM}
+    destructive_fields = {"general.dryRun=false": CONFIRM, "general.interval=0": CONFIRM_ZERO}
 
     version = "2.1.0"
     values: dict = {}
@@ -278,3 +279,17 @@ def test_settings_put_rejects_off_shape_changes_422(authed, fake, changes):
     assert r.status_code == 422
     assert not any(c[0] == "put" for c in fake.calls)
     assert _history() == []
+
+
+def test_settings_put_whole_float_for_int_field_needs_confirm_and_saves_int(authed, fake):
+    _configure()
+    changes = {"general": {"interval": 0.0}}
+    r = authed.put(f"{API}/tools/fake/settings", json={"changes": changes, "confirmed": []})
+    assert r.status_code == 409
+    assert r.json() == {"needsConfirm": [CONFIRM_ZERO]}
+    assert not any(c[0] == "put" for c in fake.calls)
+    r = authed.put(f"{API}/tools/fake/settings", json={"changes": changes, "confirmed": [CONFIRM_ZERO]})
+    assert r.status_code == 200
+    sent = [c[1] for c in fake.calls if c[0] == "put"]
+    assert sent == [{"general": {"interval": 0}}]
+    assert type(sent[0]["general"]["interval"]) is int

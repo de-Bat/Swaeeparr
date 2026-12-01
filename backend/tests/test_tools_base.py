@@ -7,6 +7,7 @@ from sweeparr.tools.base import (
     diff_changes,
     guard,
     needs_confirm,
+    normalize_changes,
     shape_diff,
     shape_of,
     invalid_changes,
@@ -116,3 +117,12 @@ def test_invalid_changes_against_recorded_shape():
     assert invalid_changes(a, {"general": {"bogus": 1}}) == ["general.bogus"]  # added
     assert invalid_changes(a, {"other": 1}) == ["other"]
     assert invalid_changes(a, {"general": {"dryRun": True, "interval": 1}}) == []  # partial section ok
+
+
+def test_normalize_changes_whole_floats_to_int_for_int_fields():
+    a = Adapter()
+    out = normalize_changes(a, {"general": {"interval": 0.0, "note": "1.0", "dryRun": False}})
+    assert out == {"general": {"interval": 0, "note": "1.0", "dryRun": False}}
+    assert type(out["general"]["interval"]) is int
+    assert normalize_changes(a, {"general": {"interval": 7.5}}) == {"general": {"interval": 7.5}}
+    assert normalize_changes(a, {"other": 2.0}) == {"other": 2.0}  # unknown paths untouched

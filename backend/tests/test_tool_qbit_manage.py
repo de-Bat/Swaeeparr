@@ -126,9 +126,10 @@ async def test_summary_shows_last_run_result(tool):
 
 async def test_run_command_sends_flags(tool, fake):
     message = await tool.run("rem_orphaned")
-    assert fake.runs() == [
-        {"config_file": "config.yml", "commands": ["rem_orphaned"], "dry_run": True}
-    ]
+    assert fake.runs() == [{
+        "config_file": "config.yml", "commands": ["rem_orphaned"], "dry_run": True,
+        "skip_cleanup": False, "skip_qb_version_check": False,
+    }]
     assert "executed" in message
 
 
@@ -138,10 +139,27 @@ async def test_run_dry_run_follows_config(tool, fake):
     assert fake.runs()[-1]["dry_run"] is False
 
 
-async def test_run_without_commands_section_is_dry_run(tool, fake):
+async def test_run_skip_flags_follow_config(tool, fake):
+    # a web-API run ignores the config's commands section, so the adapter must send these too
+    fake.config["data"]["commands"]["skip_cleanup"] = True
+    fake.config["data"]["commands"]["skip_qb_version_check"] = True
+    await tool.run("tag_update")
+    assert fake.runs()[-1]["skip_cleanup"] is True
+    assert fake.runs()[-1]["skip_qb_version_check"] is True
+
+
+async def test_run_without_commands_section_is_dry_run_and_skips_cleanup(tool, fake):
     del fake.config["data"]["commands"]
     await tool.run("tag_update")
-    assert fake.runs()[-1]["dry_run"] is True  # unknown = keep
+    body = fake.runs()[-1]
+    assert body["dry_run"] is True and body["skip_cleanup"] is True  # unknown = keep
+    assert body["skip_qb_version_check"] is False
+
+
+async def test_run_missing_skip_cleanup_key_skips_cleanup(tool, fake):
+    del fake.config["data"]["commands"]["skip_cleanup"]
+    await tool.run("tag_update")
+    assert fake.runs()[-1]["skip_cleanup"] is True
 
 
 async def test_run_all_runs_commands_enabled_in_config(tool, fake):
@@ -150,6 +168,8 @@ async def test_run_all_runs_commands_enabled_in_config(tool, fake):
         "config_file": "config.yml",
         "commands": ["cat_update", "tag_update", "rem_orphaned", "share_limits"],
         "dry_run": True,
+        "skip_cleanup": False,
+        "skip_qb_version_check": False,
     }]
 
 
@@ -281,12 +301,19 @@ async def test_destructive_share_limit_requires_confirm(tool):
 
 def test_destructive_fields_cover_dry_run_recyclebin_orphaned():
     changes = {
-        "commands": {"dry_run": False, "rem_unregistered": True, "rem_orphaned": True},
+        "commands": {"dry_run": False, "rem_unregistered": True, "rem_orphaned": True, "share_limits": True},
+        "settings": {"rem_unregistered_max_torrents": 0},
         "recyclebin": {"enabled": False, "empty_after_x_days": 0},
         "orphaned": {"empty_after_x_days": 0, "max_orphaned_files_to_delete": -1},
     }
-    assert len(needs_confirm(QbitManageTool, changes)) == 7
-    safe = {"commands": {"dry_run": True}, "recyclebin": {"enabled": True, "empty_after_x_days": 30}}
+    assert len(needs_confirm(QbitManageTool, changes)) == 9
+    assert any("share limits" in t for t in needs_confirm(QbitManageTool, {"commands": {"share_limits": True}}))
+    assert len(needs_confirm(QbitManageTool, {"settings": {"rem_unregistered_max_torrents": 0}})) == 1
+    safe = {
+        "commands": {"dry_run": True, "share_limits": False},
+        "settings": {"rem_unregistered_max_torrents": 5},
+        "recyclebin": {"enabled": True, "empty_after_x_days": 30},
+    }
     assert needs_confirm(QbitManageTool, safe) == []
 
 

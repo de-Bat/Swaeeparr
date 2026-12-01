@@ -26,6 +26,7 @@ from sweeparr.tools.base import (
     invalid_changes,
     load_tool_config,
     needs_confirm,
+    normalize_changes,
     save_tool_config,
 )
 
@@ -212,7 +213,7 @@ async def put_settings(
     current = await _upstream(checked_settings(adapter))
     if not current.writable:
         return JSONResponse({"readOnly": current.reason}, status_code=409)
-    changes = diff_changes(current.values, body.changes)
+    changes = normalize_changes(adapter, diff_changes(current.values, body.changes))
     invalid = invalid_changes(adapter, changes)
     if invalid:
         raise HTTPException(422, f"Changes don't match {adapter.name} settings: {', '.join(invalid)}")

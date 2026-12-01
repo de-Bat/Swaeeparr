@@ -92,6 +92,9 @@ class SaveResult:
 
 
 class ToolAdapter(Protocol):
+    """A controlled tool. An adapter may refine settings_shape / destructive_fields per instance in
+    get_settings (e.g. for user-named groups); the settings PUT route always calls checked_settings first."""
+
     tool_id: ClassVar[str]
     name: ClassVar[str]
     supported_major: ClassVar[int]
@@ -244,6 +247,23 @@ def _change_problems(recorded: Any, changes: dict, path: str = "") -> list[str]:
         elif _shape_changes(recorded[key], shape_of(new), sub):
             out.append(sub)  # retyped, or a section replaced by a scalar
     return out
+
+
+def _whole_floats_to_int(recorded: Any, changes: Any) -> Any:
+    if isinstance(changes, dict):
+        return {
+            k: _whole_floats_to_int(recorded.get(k) if isinstance(recorded, dict) else None, v)
+            for k, v in changes.items()
+        }
+    if recorded == "int" and isinstance(changes, float) and changes.is_integer():
+        return int(changes)
+    return changes
+
+
+def normalize_changes(adapter: ToolAdapter, changes: dict) -> dict:
+    """Whole-number floats sent for int-shaped fields become ints (JSON clients may send 0.0 for 0),
+    so confirm checks compare "0" and the tool receives the int it validates."""
+    return _whole_floats_to_int(adapter.settings_shape, changes)
 
 
 def invalid_changes(adapter: ToolAdapter, changes: dict) -> list[str]:
