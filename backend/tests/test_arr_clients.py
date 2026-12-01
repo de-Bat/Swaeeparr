@@ -1,5 +1,6 @@
 import copy
 import json
+from datetime import datetime
 
 import httpx
 import pytest
@@ -76,6 +77,51 @@ async def test_radarr_test_and_movies_by_tmdb(http):
         )
     )
     assert await rd.movies_by_tmdb() == {10: 1}
+
+
+@respx.mock
+async def test_movies_info_parses_added_language_path(http):
+    movies = respx.get(RADARR + "/api/v3/movie").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "id": 1,
+                    "tmdbId": 10,
+                    "hasFile": True,
+                    "added": "2026-10-01T12:00:00Z",
+                    "originalLanguage": {"id": 1, "name": "Hebrew"},
+                    "movieFile": {"path": "/movies/A (2026)/A.mkv"},
+                },
+                {"id": 2, "tmdbId": 20, "hasFile": True},
+                {"id": 3, "tmdbId": 30, "hasFile": False, "added": "2026-10-01T12:00:00Z"},
+            ],
+        )
+    )
+    info = await RadarrClient(http, RADARR, "K").movies_info()
+    assert movies.call_count == 1
+    assert set(info) == {10, 20}
+    assert info[10].id == 1
+    assert info[10].added == datetime(2026, 10, 1, 12, 0)
+    assert info[10].original_language == "hebrew"
+    assert info[10].file_path == "/movies/A (2026)/A.mkv"
+    assert info[20].added is None and info[20].original_language is None
+    assert info[20].file_path is None
+
+
+@respx.mock
+async def test_movies_by_tmdb_unchanged(http):
+    movies = respx.get(RADARR + "/api/v3/movie").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"id": 1, "tmdbId": 10, "hasFile": True},
+                {"id": 2, "tmdbId": 20, "hasFile": False},
+            ],
+        )
+    )
+    assert await RadarrClient(http, RADARR, "K").movies_by_tmdb() == {10: 1}
+    assert movies.call_count == 1
 
 
 @respx.mock
