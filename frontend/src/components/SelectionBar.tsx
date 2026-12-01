@@ -7,9 +7,11 @@ interface Props {
   onDelete: () => void;
   /** Mobile: stick to the bottom of the viewport. Desktop: footer bar. */
   sticky?: boolean;
+  /** Word after the count; "selected" by default. */
+  noun?: string;
 }
 
-export default function SelectionBar({ count, bytes, onDelete, sticky = false }: Props) {
+export default function SelectionBar({ count, bytes, onDelete, sticky = false, noun = "selected" }: Props) {
   if (count === 0) return null;
   return (
     <div
@@ -17,7 +19,7 @@ export default function SelectionBar({ count, bytes, onDelete, sticky = false }:
       data-sticky={sticky ? "true" : "false"}
       className={`${styles.bar} ${sticky ? styles.sticky : ""}`}
     >
-      <span>{`${count} selected · ${formatGB(bytes)} GB`}</span>
+      <span>{`${count} ${noun} · ${formatGB(bytes)} GB`}</span>
       <button type="button" className={styles.delete} onClick={onDelete}>
         Delete
       </button>

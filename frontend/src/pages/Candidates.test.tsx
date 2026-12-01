@@ -74,6 +74,21 @@ const C = unit({ unitId: 3, titleId: 12, title: "Charlie", sizeBytes: 1_000_000_
 afterEach(() => mockMatchMedia(false));
 
 describe("Candidates page", () => {
+  it("candidate row shows badges and subtitle reason", async () => {
+    mockApi({
+      movies: [
+        unit({
+          badges: [{ service: "Netflix", presentation: "UHD", url: null }],
+          checks: [{ name: "subtitles", confidence: "fail", reason: "No Hebrew subtitles on Netflix" }],
+        }),
+      ],
+      groups: [],
+    });
+    renderPage();
+    expect(await screen.findByText("Netflix 4K")).toBeInTheDocument();
+    expect(screen.getByText(/No Hebrew subtitles on Netflix/)).toBeInTheDocument();
+  });
+
   it("likely rows have no checkbox", async () => {
     mockApi({ movies: [A, B], groups: [] });
     renderPage();

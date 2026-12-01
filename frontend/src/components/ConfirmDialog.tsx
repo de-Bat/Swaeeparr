@@ -12,11 +12,13 @@ interface Props {
   items: DialogItem[];
   defaultAddExclusion: boolean;
   busy?: boolean;
+  /** Replaces the default Radarr/Sonarr warning; also drops the import-exclusion option. */
+  warning?: string;
   onConfirm: (addExclusion: boolean) => void;
   onCancel: () => void;
 }
 
-export default function ConfirmDialog({ items, defaultAddExclusion, busy, onConfirm, onCancel }: Props) {
+export default function ConfirmDialog({ items, defaultAddExclusion, busy, warning, onConfirm, onCancel }: Props) {
   const [addExclusion, setAddExclusion] = useState(defaultAddExclusion);
   const total = items.reduce((s, i) => s + i.bytes, 0);
   return (
@@ -34,11 +36,13 @@ export default function ConfirmDialog({ items, defaultAddExclusion, busy, onConf
           ))}
         </ul>
         <p className={styles.total}>Total: {formatGB(total)} GB</p>
-        <p>Files will be deleted through Radarr/Sonarr. This cannot be undone.</p>
+        <p>{warning ?? "Files will be deleted through Radarr/Sonarr. This cannot be undone."}</p>
+        {warning === undefined && (
         <label className={styles.check}>
           <input type="checkbox" checked={addExclusion} onChange={(e) => setAddExclusion(e.target.checked)} />
           Add to import exclusions
         </label>
+        )}
         <div className={styles.actions}>
           <button type="button" className={styles.cancel} onClick={onCancel}>
             Cancel

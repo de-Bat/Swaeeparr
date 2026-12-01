@@ -2,6 +2,7 @@ import { faBorderAll, faTableList } from "@fortawesome/free-solid-svg-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { apiGet, apiSend } from "../api";
+import Duplicates from "../candidates/Duplicates";
 import { CardView, TableView, type Item } from "../candidates/views";
 import { unitLabel, type CandidateUnit, type DeleteOutcome, type SeriesGroup } from "../candidates/types";
 import ConfirmDialog, { type DialogItem } from "../components/ConfirmDialog";
@@ -36,6 +37,7 @@ export default function Candidates() {
   const [sort, setSort] = useState<SortKey>("size");
   const [showRemove, setShowRemove] = useState(true);
   const [showLikely, setShowLikely] = useState(true);
+  const [showDuplicates, setShowDuplicates] = useState(false);
   const [wholeSeries, setWholeSeries] = useState<Set<number>>(new Set());
   const [dialogOpen, setDialogOpen] = useState(false);
 
@@ -200,6 +202,10 @@ export default function Candidates() {
               <input type="checkbox" checked={showLikely} onChange={(e) => setShowLikely(e.target.checked)} />
               Likely remove
             </label>
+            <label className={styles.filter}>
+              <input type="checkbox" checked={showDuplicates} onChange={(e) => setShowDuplicates(e.target.checked)} />
+              Duplicates
+            </label>
             <label className={styles.sort}>
               Sort
               <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
@@ -212,10 +218,11 @@ export default function Candidates() {
         }
       />
       <div className={styles.content}>
-        {error && <p role="alert">Could not load candidates: {(error as Error).message}</p>}
-        {loading && !error && <p>Loading…</p>}
-        {!loading && !error && items.length === 0 && <p>Nothing to remove right now.</p>}
-        {!loading && items.length > 0 &&
+        {showDuplicates && <Duplicates />}
+        {!showDuplicates && error && <p role="alert">Could not load candidates: {(error as Error).message}</p>}
+        {!showDuplicates && loading && !error && <p>Loading…</p>}
+        {!showDuplicates && !loading && !error && items.length === 0 && <p>Nothing to remove right now.</p>}
+        {!showDuplicates && !loading && items.length > 0 &&
           (mobile ? (
             <CardView {...viewProps} variant="card" />
           ) : view === "table" ? (
@@ -225,12 +232,12 @@ export default function Candidates() {
           ))}
       </div>
       <SelectionBar
-        count={effective.count}
+        count={showDuplicates ? 0 : effective.count}
         bytes={effective.totalBytes}
         sticky={mobile}
         onDelete={() => setDialogOpen(true)}
       />
-      {dialogOpen && (
+      {dialogOpen && !showDuplicates && (
         <ConfirmDialog
           items={dialogItems}
           defaultAddExclusion={general.data?.addExclusion ?? false}

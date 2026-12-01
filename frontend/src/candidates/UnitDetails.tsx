@@ -1,4 +1,5 @@
 import { Badge, ConfidenceIcon, QualityBadge, VerdictPill, streamLabel } from "../components/Badge";
+import StreamBadges from "../components/StreamBadges";
 import styles from "./Candidates.module.css";
 import type { CandidateUnit } from "./types";
 
@@ -19,9 +20,13 @@ export default function UnitDetails({ unit, showVerdict = true }: { unit: Candid
             <ConfidenceIcon confidence={subs.confidence} />
           </Badge>
         )}
+        {unit.badges && <StreamBadges badges={unit.badges} />}
         {showVerdict && <VerdictPill verdict={unit.verdict} />}
       </div>
       <div className={styles.reason}>{unit.reason}</div>
+      {subs?.reason && !unit.reason.includes(subs.reason) && (
+        <div className={styles.reason}>{subs.reason}</div>
+      )}
     </div>
   );
 }
