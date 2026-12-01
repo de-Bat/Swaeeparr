@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from sweeparr import auth
-from sweeparr.api import candidates, duplicates, history, library, settings, system, widget
+from sweeparr.api import candidates, duplicates, history, library, settings, system, tools, widget
 from sweeparr.db import get_session, init_db
 from sweeparr.paths import config_dir
 from sweeparr.scheduler import start_scheduler, stop_scheduler
@@ -70,7 +70,7 @@ def create_app(config_path: Path | None = None, static_path: Path | None = None)
     api.include_router(system.router)  # /system/status is open
     api.include_router(auth.router)  # state/login/setup/logout are open
     protected = APIRouter(dependencies=[Depends(auth.require_auth)])
-    for module in (candidates, duplicates, library, history, settings, widget):
+    for module in (candidates, duplicates, library, history, settings, tools, widget):
         protected.include_router(module.router)
     protected.include_router(system.tasks_router)
     api.include_router(protected)
