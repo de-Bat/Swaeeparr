@@ -108,9 +108,15 @@ class ToolConfigBody(CamelModel):
     username: str | None = None
     password: str | None = None
     enabled: bool = False
+    ack_yaml_warning: bool | None = None  # None = leave the stored acknowledgement as it is
 
 
-def _config_view(cls: type[ToolAdapter], cfg: ToolConfig) -> dict:
+def _ack_key(tool_id: str) -> str:
+    """Remembers that the user saw the 'saving removes config.yml comments' warning."""
+    return f"tools.{tool_id}.yaml_warning_ack"
+
+
+def _config_view(cls: type[ToolAdapter], cfg: ToolConfig, ack: bool) -> dict:
     return {
         "url": cfg.url,
         "apiKey": MASK if cfg.api_key else None,
@@ -118,13 +124,15 @@ def _config_view(cls: type[ToolAdapter], cfg: ToolConfig) -> dict:
         "password": MASK if cfg.password else None,
         "enabled": cfg.enabled,
         "needsLogin": getattr(cls, "needs_login", False),
+        "yamlWarningAck": ack,
     }
 
 
 @router.get("/{tool_id}/config")
 async def get_config(tool_id: str, db: Session = Depends(get_db)) -> dict:
     cls = _tool_class(tool_id)
-    return _config_view(cls, load_tool_config(SettingsStore(db), tool_id))
+    store = SettingsStore(db)
+    return _config_view(cls, load_tool_config(store, tool_id), store.get(_ack_key(tool_id)) is True)
 
 
 @router.put("/{tool_id}/config")
@@ -140,7 +148,9 @@ async def put_config(tool_id: str, body: ToolConfigBody, db: Session = Depends(g
         secrets[name] = value or None
     cfg = ToolConfig(url=body.url or None, enabled=body.enabled, **secrets)
     save_tool_config(store, tool_id, cfg)
-    return _config_view(cls, load_tool_config(store, tool_id))
+    if body.ack_yaml_warning is not None:
+        store.put(_ack_key(tool_id), body.ack_yaml_warning)
+    return _config_view(cls, load_tool_config(store, tool_id), store.get(_ack_key(tool_id)) is True)
 
 
 @router.post("/{tool_id}/test")

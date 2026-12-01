@@ -11,6 +11,8 @@ import Connect from "./pages/settings/Connect";
 import General from "./pages/settings/General";
 import Rules from "./pages/settings/Rules";
 import Subscriptions from "./pages/settings/Subscriptions";
+import CleanuparrSettings from "./pages/settings/tools/CleanuparrSettings";
+import QbitManageSettings from "./pages/settings/tools/QbitManageSettings";
 import { SystemStatus, SystemTasks } from "./pages/System";
 import RequireAuth from "./RequireAuth";
 
@@ -44,6 +46,8 @@ export default function App() {
             <Route path="/settings/subscriptions" element={<Subscriptions />} />
             <Route path="/settings/rules" element={<Rules />} />
             <Route path="/settings/general" element={<General />} />
+            <Route path="/settings/tools/cleanuparr" element={<CleanuparrSettings />} />
+            <Route path="/settings/tools/qbit_manage" element={<QbitManageSettings />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Route>
         </Route>

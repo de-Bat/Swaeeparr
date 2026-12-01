@@ -31,4 +31,25 @@ describe("ConfirmDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(onConfirm).toHaveBeenCalledWith(false);
   });
+
+  it("custom title and button; no sizes for items without bytes", async () => {
+    const onConfirm = vi.fn();
+    render(
+      <ConfirmDialog
+        title="Confirm changes"
+        confirmLabel="Save changes"
+        items={[{ key: "x", label: "Dry run off" }]}
+        warning="Check these changes."
+        defaultAddExclusion={false}
+        onConfirm={onConfirm}
+        onCancel={() => {}}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Confirm changes" })).toBeInTheDocument();
+    expect(screen.getByText("Dry run off")).toBeInTheDocument();
+    expect(screen.queryByText(/GB/)).toBeNull();
+    expect(screen.queryByLabelText("Add to import exclusions")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(onConfirm).toHaveBeenCalled();
+  });
 });

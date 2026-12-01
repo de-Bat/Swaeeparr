@@ -138,6 +138,7 @@ def test_config_secrets_masked_and_preserved(authed, fake):
         "password": "********",
         "enabled": True,
         "needsLogin": True,
+        "yamlWarningAck": False,
     }
     assert authed.get(f"{API}/tools/fake/config").json() == body
     r = authed.put(
@@ -149,6 +150,21 @@ def test_config_secrets_masked_and_preserved(authed, fake):
         stored = SettingsStore(s).get("tool.fake")
     assert stored["url"] == "http://fake2"
     assert (stored["api_key"], stored["username"], stored["password"]) == ("key-1", "u", "pw")
+
+
+def test_config_yaml_warning_ack_remembered(authed, fake):
+    body = {"url": "http://fake", "apiKey": "key-1", "enabled": True}
+    assert authed.put(f"{API}/tools/fake/config", json=body).json()["yamlWarningAck"] is False
+    r = authed.put(f"{API}/tools/fake/config", json={**body, "apiKey": "********", "ackYamlWarning": True})
+    assert r.status_code == 200
+    assert r.json()["yamlWarningAck"] is True
+    with get_session() as s:
+        store = SettingsStore(s)
+        assert store.get("tools.fake.yaml_warning_ack") is True
+        assert store.get("tool.fake")["api_key"] == "key-1"
+    # a later save without the flag (e.g. from the Connect page) keeps the acknowledgement
+    authed.put(f"{API}/tools/fake/config", json=body)
+    assert authed.get(f"{API}/tools/fake/config").json()["yamlWarningAck"] is True
 
 
 def test_disabled_tool_409(authed, fake):

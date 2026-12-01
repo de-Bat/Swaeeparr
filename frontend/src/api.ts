@@ -4,6 +4,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The decoded JSON error body, when there was one. */
+    public body?: unknown,
   ) {
     super(message);
   }
@@ -34,8 +36,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   if (!res.ok) {
     let message = res.statusText;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let data: any;
     try {
-      const data = await res.json();
+      data = await res.json();
       if (typeof data?.detail === "string") message = data.detail;
       else if (Array.isArray(data?.detail)) {
         // FastAPI validation errors: [{msg: "Value error, scan time must be HH:MM", ...}]
@@ -47,7 +51,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     } catch {
       /* non-JSON error body */
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, data);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
