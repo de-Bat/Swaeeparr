@@ -3,8 +3,9 @@
 import httpx
 
 from sweeparr.tools.base import ToolAdapter, ToolConfig
+from sweeparr.tools.cleanuparr import CleanuparrTool
 
-TOOLS: dict[str, type[ToolAdapter]] = {}
+TOOLS: dict[str, type[ToolAdapter]] = {CleanuparrTool.tool_id: CleanuparrTool}
 
 
 def make_tool(tool_id: str, http: httpx.AsyncClient, cfg: ToolConfig) -> ToolAdapter | None:
