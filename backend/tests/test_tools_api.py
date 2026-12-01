@@ -252,6 +252,22 @@ def test_run_writes_history_with_source(authed, fake):
     assert rows[1].actions_json == ["Disable job: queue_cleaner"]
 
 
+@pytest.mark.parametrize("job_id", ["../configuration/strikes/purge?x=", "a..b", "..", "a/b", "bad id", "a?b", ""])
+def test_run_rejects_unsafe_job_id(authed, fake, job_id):
+    _configure()
+    r = authed.post(f"{API}/tools/fake/run", json={"jobId": job_id})
+    assert r.status_code == 422
+    assert fake.calls == [] and _history() == []
+
+
+@pytest.mark.parametrize("job_id", ["a..b", "..x", "bad%20id", "a%3Fb", "a;b"])
+def test_toggle_rejects_unsafe_job_id(authed, fake, job_id):
+    _configure()
+    r = authed.post(f"{API}/tools/fake/jobs/{job_id}", json={"enabled": True})
+    assert r.status_code == 422
+    assert fake.calls == [] and _history() == []
+
+
 @pytest.mark.parametrize(
     "changes",
     [{"general": None}, {"general": "x"}, {"general": {"bogus": 1}}, {"general": {"dryRun": "off"}}],

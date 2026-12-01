@@ -1,3 +1,4 @@
+import re
 from collections.abc import Awaitable
 from dataclasses import fields, is_dataclass
 from typing import Any, TypeVar
@@ -31,6 +32,7 @@ from sweeparr.tools.base import (
 router = APIRouter(prefix="/tools", tags=["tools"])
 
 MASK = "********"
+JOB_ID = re.compile(r"^[A-Za-z0-9_.-]+$")
 SECRETS = ("api_key", "username", "password")
 T = TypeVar("T")
 
@@ -60,6 +62,12 @@ def _adapter(tool_id: str, db: Session, http) -> ToolAdapter:
     if adapter is None:
         raise HTTPException(409, "Tool is not configured")
     return adapter
+
+
+def _check_job_id(job_id: str) -> None:
+    """Job ids end up in tool URLs: only plain names, no path segments."""
+    if not JOB_ID.fullmatch(job_id) or ".." in job_id:
+        raise HTTPException(422, f"Invalid job id '{job_id}'")
 
 
 async def _upstream(call: Awaitable[T]) -> T:
@@ -160,8 +168,10 @@ class RunBody(CamelModel):
 async def run_tool(
     tool_id: str, body: RunBody | None = None, db: Session = Depends(get_db), http=Depends(get_http)
 ) -> dict:
-    adapter = _adapter(tool_id, db, http)
     job_id = body.job_id if body else None
+    if job_id is not None:
+        _check_job_id(job_id)
+    adapter = _adapter(tool_id, db, http)
     message = await _upstream(adapter.run(job_id))
     _record(db, adapter, "tool_run", [f"Run now: {job_id or 'all jobs'}"])
     return {"message": message}
@@ -175,6 +185,7 @@ class JobBody(CamelModel):
 async def set_job(
     tool_id: str, job_id: str, body: JobBody, db: Session = Depends(get_db), http=Depends(get_http)
 ) -> dict:
+    _check_job_id(job_id)
     adapter = _adapter(tool_id, db, http)
     await _upstream(adapter.set_job_enabled(job_id, body.enabled))
     verb = "Enable" if body.enabled else "Disable"

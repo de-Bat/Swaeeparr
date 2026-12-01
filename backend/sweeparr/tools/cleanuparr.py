@@ -36,6 +36,10 @@ SECTIONS: dict[str, tuple[str, ...] | None] = {
     "blacklist_sync": None,
 }
 
+# fields Sweeparr never shows or edits; a save still sends the live values back unchanged.
+# general.auth holds Cleanuparr's auth bypass (trusted networks, no auth for local addresses).
+HIDDEN: dict[str, tuple[str, ...]] = {"general": ("auth",)}
+
 # job name (GET /api/jobs) -> settings section holding its `enabled` flag
 JOB_SECTIONS = {
     "QueueCleaner": "queue_cleaner",
@@ -99,11 +103,6 @@ class CleanuparrTool:
                 "archiveRetainedCount": "int",
                 "archiveTimeLimitHours": "int",
             },
-            "auth": {
-                "disableAuthForLocalAddresses": "bool",
-                "trustForwardedHeaders": "bool",
-                "trustedNetworks": ["str"],
-            },
         },
         "queue_cleaner": {
             "enabled": "bool",
@@ -158,7 +157,8 @@ class CleanuparrTool:
     }
     destructive_fields: ClassVar[dict[str, str]] = {
         "general.dryRun=false": (
-            "Dry run off: Cleanuparr will really remove downloads from your arrs and download clients"
+            "Dry run off: Cleanuparr will really remove downloads from your arrs and download clients,"
+            " and purges its stored dry-run history"
         ),
         "queue_cleaner.failedImport.deletePrivate=true": (
             "Queue cleaner will delete private torrents with failed imports from the download client"
@@ -193,7 +193,8 @@ class CleanuparrTool:
         values = {}
         for section, stored in SECTIONS.items():
             data = await self._section(section)
-            values[section] = {k: data[k] for k in stored if k in data} if stored else data
+            visible = {k: data[k] for k in stored if k in data} if stored else data
+            values[section] = {k: v for k, v in visible.items() if k not in HIDDEN.get(section, ())}
         return values
 
     async def test(self) -> str:
@@ -257,6 +258,8 @@ class CleanuparrTool:
 
     async def run(self, job_id: str | None) -> str:
         if job_id is not None:
+            if job_id not in JOB_NAMES or job_id in NOT_TRIGGERABLE:
+                raise UpstreamError(SERVICE, 400, f"job '{job_id}' can't be run from Sweeparr")
             return await self._trigger(job_id)
         # "all jobs" = the cleaning jobs that are switched on in Cleanuparr; disabled ones stay off
         settings = await self._settings()
@@ -280,6 +283,9 @@ class CleanuparrTool:
         unknown = [s for s in changes if s not in SECTIONS]
         if unknown:
             raise UpstreamError(SERVICE, 400, f"unknown settings section: {', '.join(unknown)}")
+        hidden = [f"{s}.{k}" for s, fields in changes.items() for k in fields if k in HIDDEN.get(s, ())]
+        if hidden:
+            raise UpstreamError(SERVICE, 400, f"not editable from Sweeparr: {', '.join(hidden)}")
         for section, section_changes in changes.items():
             # each PUT replaces the whole section: send the current values with the changes applied
             current = await self._section(section)

@@ -86,6 +86,7 @@ def test_registered():
 def test_settings_shape_matches_fixtures():
     merged = {s: load(s) for s in SECTIONS}
     merged["download_cleaner"] = {k: merged["download_cleaner"][k] for k in STORED["download_cleaner"]}
+    del merged["general"]["auth"]
     assert CleanuparrTool.settings_shape == shape_of(merged)
 
 
@@ -189,7 +190,9 @@ async def test_put_settings_sends_only_changed_section(tool, fake):
     expected["failedImport"]["maxStrikes"] = 5
     assert fake.puts["queue_cleaner"] == expected
     assert saved.values["queue_cleaner"]["failedImport"]["maxStrikes"] == 5
-    assert saved.values["general"] == load("general")
+    general = load("general")
+    del general["auth"]
+    assert saved.values["general"] == general
     assert saved.mismatches == []
 
 
@@ -241,3 +244,39 @@ async def test_rejected_api_key_is_upstream_error(fake):
         with pytest.raises(UpstreamError) as exc:
             await bad.test()
     assert exc.value.status == 401
+
+
+@pytest.mark.parametrize("job_id", ["../configuration/strikes/purge?x=", "SeekerJob", "Nope", "QueueCleaner/../x"])
+async def test_run_rejects_unknown_or_untriggerable_job(tool, fake, job_id):
+    with pytest.raises(UpstreamError):
+        await tool.run(job_id)
+    assert [c for c in fake.calls if c[0] == "POST"] == []
+
+
+async def test_auth_block_hidden_from_settings(tool):
+    result = await tool.get_settings()
+    assert "auth" not in result.values["general"]
+    assert "auth" not in CleanuparrTool.settings_shape["general"]
+
+
+async def test_auth_change_rejected(tool, fake):
+    from sweeparr.tools.base import invalid_changes
+
+    change = {"general": {"auth": {"disableAuthForLocalAddresses": True}}}
+    assert invalid_changes(CleanuparrTool, change) == ["general.auth"]
+    with pytest.raises(UpstreamError):
+        await tool.put_settings(change)
+    assert fake.puts == {}
+
+
+async def test_general_save_sends_live_auth_unchanged(tool, fake):
+    fake.config["general"]["auth"]["trustedNetworks"] = ["10.0.0.0/8"]
+    live_auth = copy.deepcopy(fake.config["general"]["auth"])
+    await tool.put_settings({"general": {"httpTimeout": 50}})
+    assert fake.puts["general"]["auth"] == live_auth
+    assert fake.puts["general"]["httpTimeout"] == 50
+
+
+def test_dry_run_confirm_mentions_history_purge():
+    text = CleanuparrTool.destructive_fields["general.dryRun=false"]
+    assert "dry-run history" in text
