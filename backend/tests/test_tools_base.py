@@ -9,6 +9,7 @@ from sweeparr.tools.base import (
     needs_confirm,
     shape_diff,
     shape_of,
+    invalid_changes,
 )
 
 
@@ -98,3 +99,20 @@ async def test_tool_client_json_ok():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         client = ToolClient(http, "http://t/", api_key="k", service="fake")
         assert await client.json("GET", "/api/x") == {"a": 1}
+
+
+def test_shape_int_and_float_match():
+    assert shape_diff({"a": "float", "b": "int"}, shape_of({"a": 5, "b": 2.5})) == []
+    assert guard(Adapter(), "2.0", {"general": {"dryRun": True, "interval": 5.0, "note": "x"}})[0]
+
+
+def test_invalid_changes_against_recorded_shape():
+    a = Adapter()
+    assert invalid_changes(a, {"general": {"dryRun": False}}) == []
+    assert invalid_changes(a, {"general": {"interval": 7.5}}) == []
+    assert invalid_changes(a, {"general": None}) == ["general"]  # dict -> scalar
+    assert invalid_changes(a, {"general": "x"}) == ["general"]
+    assert invalid_changes(a, {"general": {"dryRun": "no"}}) == ["general.dryRun"]  # retyped
+    assert invalid_changes(a, {"general": {"bogus": 1}}) == ["general.bogus"]  # added
+    assert invalid_changes(a, {"other": 1}) == ["other"]
+    assert invalid_changes(a, {"general": {"dryRun": True, "interval": 1}}) == []  # partial section ok

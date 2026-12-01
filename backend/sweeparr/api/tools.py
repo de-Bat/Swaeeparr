@@ -22,6 +22,7 @@ from sweeparr.tools.base import (
     flatten,
     format_value,
     get_path,
+    invalid_changes,
     load_tool_config,
     needs_confirm,
     save_tool_config,
@@ -201,6 +202,9 @@ async def put_settings(
     if not current.writable:
         return JSONResponse({"readOnly": current.reason}, status_code=409)
     changes = diff_changes(current.values, body.changes)
+    invalid = invalid_changes(adapter, changes)
+    if invalid:
+        raise HTTPException(422, f"Changes don't match {adapter.name} settings: {', '.join(invalid)}")
     missing = [t for t in needs_confirm(adapter, changes) if t not in body.confirmed]
     if missing:
         return JSONResponse({"needsConfirm": missing}, status_code=409)

@@ -178,7 +178,8 @@ def _shape_matches(recorded: Any, live: Any) -> bool:
     if recorded == live:
         return True
     if recorded in SCALARS and live in SCALARS:
-        return "null" in (recorded, live)
+        # null matches any scalar; .NET serializes whole-number floats as ints, so int ~ float
+        return "null" in (recorded, live) or {recorded, live} == {"int", "float"}
     return False
 
 
@@ -230,6 +231,24 @@ def guard(adapter: ToolAdapter, version: str | None, live_settings: dict) -> tup
         path, kind = changes[0]
         return False, f"{name} settings changed shape (field '{path}' {kind}) — edit in {name}"
     return True, None
+
+
+def _change_problems(recorded: Any, changes: dict, path: str = "") -> list[str]:
+    out: list[str] = []
+    for key, new in changes.items():
+        sub = f"{path}.{key}" if path else key
+        if not isinstance(recorded, dict) or key not in recorded:
+            out.append(sub)  # added field
+        elif isinstance(new, dict) and isinstance(recorded[key], dict):
+            out.extend(_change_problems(recorded[key], new, sub))  # partial section is fine
+        elif _shape_changes(recorded[key], shape_of(new), sub):
+            out.append(sub)  # retyped, or a section replaced by a scalar
+    return out
+
+
+def invalid_changes(adapter: ToolAdapter, changes: dict) -> list[str]:
+    """Changed paths that don't fit the recorded settings shape (added, retyped, section wiped)."""
+    return _change_problems(adapter.settings_shape, changes)
 
 
 async def checked_settings(adapter: ToolAdapter) -> SettingsResult:

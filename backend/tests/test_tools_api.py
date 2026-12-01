@@ -250,3 +250,15 @@ def test_run_writes_history_with_source(authed, fake):
     ]
     assert rows[0].actions_json == ["Run now: queue_cleaner"]
     assert rows[1].actions_json == ["Disable job: queue_cleaner"]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"general": None}, {"general": "x"}, {"general": {"bogus": 1}}, {"general": {"dryRun": "off"}}],
+)
+def test_settings_put_rejects_off_shape_changes_422(authed, fake, changes):
+    _configure()
+    r = authed.put(f"{API}/tools/fake/settings", json={"changes": changes, "confirmed": [CONFIRM]})
+    assert r.status_code == 422
+    assert not any(c[0] == "put" for c in fake.calls)
+    assert _history() == []
