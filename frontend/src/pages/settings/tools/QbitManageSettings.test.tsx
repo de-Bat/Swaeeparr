@@ -28,8 +28,12 @@ const config = (ack: boolean) => ({
 });
 
 function server(ack = false) {
+  return stubFetch(qbmHandler(ack));
+}
+
+function qbmHandler(ack: boolean) {
   let acked = ack;
-  return stubFetch((u, i) => {
+  return (u: string, i?: RequestInit) => {
     if (u.endsWith(`${BASE}/settings`)) {
       if (i?.method === "PUT") return json({ values, mismatches: [] });
       return json({ values, writable: true, reason: null });
@@ -50,7 +54,7 @@ function server(ack = false) {
         ],
       });
     if (u.endsWith(`${BASE}/run`) && i?.method === "POST") return json({ message: "recheck: success" });
-  });
+  };
 }
 
 const loaded = () => screen.findByLabelText("Dry run");
@@ -139,5 +143,43 @@ describe("qbit_manage settings", () => {
     expect(JSON.parse(String(calls(fn, "POST", `${BASE}/run`)[0][1]?.body))).toEqual({ jobId: "recheck" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("run that needs confirm shows the texts and resends them", async () => {
+    const TEXT = "Running Apply share limits now: dry run is off, so qbit_manage will really apply share limits";
+    const fn = stubFetch(
+      (u, i) => {
+        if (u.endsWith(`${BASE}/run`) && i?.method === "POST") {
+          const body = JSON.parse(String(i.body));
+          return body.confirmed ? json({ message: "share_limits: success" }) : json({ needsConfirm: [TEXT] }, 409);
+        }
+      },
+      qbmHandler(true),
+    );
+    wrap(<QbitManageSettings />);
+    await loaded();
+    await userEvent.click(await screen.findByRole("button", { name: "Run commands" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Run Apply share limits" }));
+    expect(await screen.findByText(TEXT)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Run now" }));
+    expect(await screen.findByText("share_limits: success")).toBeInTheDocument();
+    const bodies = calls(fn, "POST", `${BASE}/run`).map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies).toEqual([{ jobId: "share_limits" }, { jobId: "share_limits", confirmed: [TEXT] }]);
+  });
+
+  it("run refused for an unsupported version shows the reason", async () => {
+    stubFetch(
+      (u, i) =>
+        u.endsWith(`${BASE}/run`) && i?.method === "POST"
+          ? json({ readOnly: "qbit_manage 6.0.0 is not supported by this Sweeparr — use qbit_manage directly" }, 409)
+          : undefined,
+      qbmHandler(true),
+    );
+    wrap(<QbitManageSettings />);
+    await loaded();
+    await userEvent.click(await screen.findByRole("button", { name: "Run commands" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Run Recheck paused torrents" }));
+    expect(await screen.findByText(/6.0.0 is not supported/)).toBeInTheDocument();
   });
 });

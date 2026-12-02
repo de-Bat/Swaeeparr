@@ -151,6 +151,8 @@ describe("Connect settings", () => {
       enabled: true,
     });
     expect(calls(fn, "PUT", "/tools/qbit_manage/config")).toHaveLength(0);
+    // the tool list is refetched so the dashboard/History see the tool switched on
+    await waitFor(() => expect(calls(fn, "GET", "/tools").length).toBeGreaterThan(1));
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeDisabled());
     const test = within(screen.getByRole("group", { name: "Cleanuparr" })).getByRole("button", { name: "Test" });
     await waitFor(() => expect(test).toBeEnabled());

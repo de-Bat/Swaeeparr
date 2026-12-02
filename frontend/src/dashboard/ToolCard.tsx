@@ -26,14 +26,16 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "â€
 export default function ToolCard({ tool, busy, onRun, onToggleJob }: Props) {
   const [menu, setMenu] = useState(false);
   const status = tool.status;
-  const dot = tool.error || !status || !status.reachable ? "red" : "green";
+  const unchecked = !status && !tool.error; // enabled, but no refresh has run yet
+  const dot = unchecked ? "grey" : tool.error || !status || !status.reachable ? "red" : "green";
+  const dotLabel = { grey: "Not checked yet", red: "Error", green: "Reachable" }[dot];
   const runnable = status?.jobs.filter((j) => j.canRun) ?? [];
   const toggleable = status?.jobs.filter((j) => j.canToggle) ?? [];
 
   return (
     <section className={styles.card} aria-label={tool.name}>
       <header className={styles.cardHead}>
-        <span className={`${styles.dot} ${styles[dot]}`} role="img" aria-label={dot === "green" ? "Reachable" : "Error"} />
+        <span className={`${styles.dot} ${styles[dot]}`} role="img" aria-label={dotLabel} />
         <h2 className={styles.cardTitle}>{tool.name}</h2>
         {status?.version && <span className={candStyles.muted}>{status.version}</span>}
         <Link
@@ -46,6 +48,7 @@ export default function ToolCard({ tool, busy, onRun, onToggleJob }: Props) {
       </header>
       {status?.dryRun && <Badge tone="warn">DRY RUN</Badge>}{" "}
       {status && !status.writable && <Badge>read-only</Badge>}
+      {unchecked && <p className={candStyles.muted}>Not checked yet</p>}
       {tool.error && <p role="alert" className={styles.error}>{tool.error}</p>}
       {status?.error && !tool.error && <p role="alert" className={styles.error}>{status.error}</p>}
       {status && !status.supported && <p className={candStyles.muted}>Unsupported version</p>}

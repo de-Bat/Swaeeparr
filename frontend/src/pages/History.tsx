@@ -39,7 +39,7 @@ export default function History() {
   });
   const history = useQuery({
     queryKey: ["history", page, source],
-    queryFn: () => apiGet<HistoryPage>(`/history?page=${page}&pageSize=${PAGE_SIZE}${source ? `&source=${source}` : ""}`),
+    queryFn: () => apiGet<HistoryPage>(`/history?page=${page}&pageSize=${PAGE_SIZE}${source ? `&source=${encodeURIComponent(source)}` : ""}`),
     placeholderData: keepPreviousData,
   });
   const items = history.data?.items ?? [];

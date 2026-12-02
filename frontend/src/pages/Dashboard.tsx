@@ -1,11 +1,14 @@
 import { faRotate } from "@fortawesome/free-solid-svg-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiGet, apiSend } from "../api";
+import { useState } from "react";
+import { apiGet, apiSend, conflictOf } from "../api";
 import candStyles from "../candidates/Candidates.module.css";
 import { Badge } from "../components/Badge";
+import ConfirmDialog from "../components/ConfirmDialog";
 import StreamBadges from "../components/StreamBadges";
 import ToastList, { useToasts } from "../components/Toasts";
 import styles from "../dashboard/Dashboard.module.css";
+import SweeparrCard from "../dashboard/SweeparrCard";
 import ToolCard from "../dashboard/ToolCard";
 import type { DashboardData } from "../dashboard/types";
 import { formatGB } from "../format";
@@ -14,6 +17,12 @@ import PageToolbar from "../layout/PageToolbar";
 
 const SOURCE_LABEL: Record<string, string> = { streaming: "Streaming", duplicates: "Duplicate", subtitles: "Subtitles" };
 const sourceLabel = (s: string) => SOURCE_LABEL[s] ?? s;
+const rowKey = (r: { titleId: number; season: number | null }) => `${r.titleId}-${r.season ?? "m"}`;
+
+type RunVars = { toolId: string; jobId?: string; confirmed?: string[] };
+type ToggleVars = { toolId: string; jobId: string; enabled: boolean; confirmed?: string[] };
+/** A run/toggle the tool answered with needsConfirm: resent with the texts once confirmed. */
+type Pending = { texts: string[] } & ({ kind: "run"; vars: RunVars } | { kind: "toggle"; vars: ToggleVars });
 
 export default function Dashboard() {
   const mobile = useIsMobile();
@@ -34,21 +43,42 @@ export default function Dashboard() {
     },
     onError: (e: Error) => push("error", `Scan failed: ${e.message}`),
   });
+  const [pending, setPending] = useState<Pending | null>(null);
+  const actionError = (e: Error, toolId: string, what: string, ask: (texts: string[]) => Pending) => {
+    const c = conflictOf(e);
+    if (c?.needsConfirm) setPending(ask(c.needsConfirm));
+    else push("error", `${toolId}: ${what}${c?.readOnly ?? e.message}`);
+  };
   const run = useMutation({
-    mutationFn: (v: { toolId: string; jobId?: string }) =>
-      apiSend<{ message: string }>("POST", `/tools/${v.toolId}/run`, v.jobId ? { jobId: v.jobId } : {}),
+    mutationFn: (v: RunVars) =>
+      apiSend<{ message: string }>("POST", `/tools/${v.toolId}/run`, {
+        ...(v.jobId ? { jobId: v.jobId } : {}),
+        ...(v.confirmed ? { confirmed: v.confirmed } : {}),
+      }),
     onSuccess: (r, v) => {
+      setPending(null);
       push("success", `${v.toolId}: ${r.message}`);
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
-    onError: (e: Error, v) => push("error", `${v.toolId}: run failed: ${e.message}`),
+    onError: (e: Error, v) => actionError(e, v.toolId, "run failed: ", (texts) => ({ kind: "run", vars: v, texts })),
   });
   const toggle = useMutation({
-    mutationFn: (v: { toolId: string; jobId: string; enabled: boolean }) =>
-      apiSend("POST", `/tools/${v.toolId}/jobs/${v.jobId}`, { enabled: v.enabled }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-    onError: (e: Error, v) => push("error", `${v.toolId}: ${e.message}`),
+    mutationFn: (v: ToggleVars) =>
+      apiSend("POST", `/tools/${v.toolId}/jobs/${v.jobId}`, {
+        enabled: v.enabled,
+        ...(v.confirmed ? { confirmed: v.confirmed } : {}),
+      }),
+    onSuccess: () => {
+      setPending(null);
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (e: Error, v) => actionError(e, v.toolId, "", (texts) => ({ kind: "toggle", vars: v, texts })),
   });
+  const confirmPending = () => {
+    if (!pending) return;
+    if (pending.kind === "run") run.mutate({ ...pending.vars, confirmed: pending.texts });
+    else toggle.mutate({ ...pending.vars, confirmed: pending.texts });
+  };
 
   const d = dash.data;
   const tiles: [string, number][] = d
@@ -85,22 +115,18 @@ export default function Dashboard() {
                 </div>
               ))}
             </div>
-            {d.tools.length > 0 && (
-              <>
-                <h2 className={styles.heading}>Tools</h2>
-                <div className={styles.cards}>
-                  {d.tools.map((t) => (
-                    <ToolCard
-                      key={t.id}
-                      tool={t}
-                      busy={run.isPending || toggle.isPending}
-                      onRun={(toolId, jobId) => run.mutate({ toolId, jobId })}
-                      onToggleJob={(toolId, jobId, enabled) => toggle.mutate({ toolId, jobId, enabled })}
-                    />
-                  ))}
-                </div>
-              </>
-            )}
+            <div className={styles.cards}>
+              <SweeparrCard data={d.sweeparr} scanning={scan.isPending} onScan={() => scan.mutate()} />
+              {d.tools.map((t) => (
+                <ToolCard
+                  key={t.id}
+                  tool={t}
+                  busy={run.isPending || toggle.isPending}
+                  onRun={(toolId, jobId) => run.mutate({ toolId, jobId })}
+                  onToggleJob={(toolId, jobId, enabled) => toggle.mutate({ toolId, jobId, enabled })}
+                />
+              ))}
+            </div>
             <h2 className={styles.heading}>Reclaimable items</h2>
             {d.items.length === 0 ? (
               <p>Nothing to reclaim right now.</p>
@@ -108,7 +134,7 @@ export default function Dashboard() {
               mobile ? (
                 <ul className={styles.stack}>
                   {d.items.map((r) => (
-                    <li key={r.titleId} className={styles.stackRow}>
+                    <li key={rowKey(r)} className={styles.stackRow}>
                       <div>
                         <span className={candStyles.titleText}>{r.title}</span>
                         {r.year != null && <span className={candStyles.muted}> ({r.year})</span>}
@@ -136,7 +162,7 @@ export default function Dashboard() {
                 </thead>
                 <tbody>
                   {d.items.map((r) => (
-                    <tr key={r.titleId}>
+                    <tr key={rowKey(r)}>
                       <td>
                         <span className={candStyles.titleText}>{r.title}</span>
                         {r.year != null && <span className={candStyles.muted}> ({r.year})</span>}
@@ -162,6 +188,18 @@ export default function Dashboard() {
           </>
         )}
       </div>
+      {pending && (
+        <ConfirmDialog
+          title={pending.kind === "run" ? "Run now?" : "Turn on job?"}
+          items={pending.texts.map((t) => ({ key: t, label: t }))}
+          warning={`This makes ${pending.vars.toolId} really remove downloads or files.`}
+          confirmLabel={pending.kind === "run" ? "Run now" : "Turn on"}
+          defaultAddExclusion={false}
+          busy={run.isPending || toggle.isPending}
+          onConfirm={confirmPending}
+          onCancel={() => setPending(null)}
+        />
+      )}
       <ToastList toasts={toasts} onDismiss={dismiss} />
     </div>
   );

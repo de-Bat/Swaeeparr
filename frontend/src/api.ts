@@ -64,3 +64,18 @@ export function apiGet<T>(path: string): Promise<T> {
 export function apiSend<T>(method: string, path: string, body?: unknown): Promise<T> {
   return request<T>(method.toUpperCase(), path, body);
 }
+
+/** A tool action's 409 answer: confirm texts to send back, or why the tool is read-only. */
+export interface Conflict {
+  needsConfirm?: string[];
+  readOnly?: string;
+}
+
+export function conflictOf(e: unknown): Conflict | undefined {
+  if (!(e instanceof ApiError) || e.status !== 409 || typeof e.body !== "object" || e.body === null) return undefined;
+  let body = e.body as Record<string, unknown>;
+  if (typeof body.detail === "object" && body.detail !== null) body = body.detail as Record<string, unknown>;
+  const needsConfirm = Array.isArray(body.needsConfirm) ? (body.needsConfirm as string[]) : undefined;
+  const readOnly = typeof body.readOnly === "string" ? body.readOnly : undefined;
+  return needsConfirm || readOnly ? { needsConfirm, readOnly } : undefined;
+}

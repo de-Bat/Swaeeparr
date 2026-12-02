@@ -80,6 +80,19 @@ describe("History page", () => {
     );
   });
 
+  it("history source filter encodes the source", async () => {
+    const fn = vi.fn(async (url: string) => {
+      if (url.includes("/tools")) return new Response(JSON.stringify([{ id: "a&b", name: "Odd", enabled: true, configured: true }]));
+      return new Response(JSON.stringify({ items: [row({})], total: 1, page: 1, pageSize: 50 }));
+    });
+    vi.stubGlobal("fetch", fn);
+    renderPage();
+    await screen.findByRole("option", { name: "Odd" });
+    await userEvent.selectOptions(screen.getByLabelText("Source"), "a&b");
+    await waitFor(() => expect(fn.mock.calls.some(([u]) => String(u).includes("source=a%26b"))).toBe(true));
+    expect(fn.mock.calls.some(([u]) => String(u).includes("source=a&b"))).toBe(false);
+  });
+
   it("shows source and kind columns", async () => {
     mockApi();
     renderPage();

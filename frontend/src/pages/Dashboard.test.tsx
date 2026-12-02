@@ -106,4 +106,84 @@ describe("Dashboard", () => {
     await userEvent.click(await screen.findByRole("button", { name: /refresh/i }));
     await waitFor(() => expect(calls(fn, "POST", "/dashboard/refresh")).toHaveLength(1));
   });
+
+  it("Sweeparr card comes first with counts, Scan and Open", async () => {
+    const fn = stubFetch(
+      (u, i) => (u.endsWith("/system/tasks/scan") && i?.method === "POST" ? json({ started: true }) : undefined),
+      (u) =>
+        u.endsWith("/dashboard")
+          ? json(data({ sweeparr: { ...data().sweeparr, lastScan: "2026-11-30T03:00:00Z", lastResult: "120 titles" } }))
+          : undefined,
+    );
+    wrap(<Dashboard />);
+    const card = await screen.findByRole("region", { name: "Sweeparr" });
+    const cards = card.parentElement as HTMLElement;
+    expect(cards.firstElementChild).toBe(card);
+    expect(within(card).getByText("2 · 5.0 GB")).toBeInTheDocument(); // Remove
+    expect(within(card).getByText("1 · 1.0 GB")).toBeInTheDocument(); // Likely
+    expect(within(card).getByText("1 · 2.0 GB")).toBeInTheDocument(); // duplicate groups
+    expect(within(card).getByText(/120 titles/)).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/candidates");
+    await userEvent.click(within(card).getByRole("button", { name: "Scan" }));
+    await waitFor(() => expect(calls(fn, "POST", "/system/tasks/scan")).toHaveLength(1));
+  });
+
+  it("tool not refreshed yet shows a grey 'Not checked yet' dot", async () => {
+    stubFetch((u) =>
+      u.endsWith("/dashboard") ? json(data({ tools: [tool({ at: null, status: null, summary: null, error: null })] })) : undefined,
+    );
+    wrap(<Dashboard />);
+    const card = await screen.findByRole("region", { name: "Cleanuparr" });
+    expect(within(card).getByRole("img", { name: "Not checked yet" })).toBeInTheDocument();
+    expect(within(card).queryByRole("img", { name: "Error" })).toBeNull();
+  });
+
+  it("run that needs confirm asks and resends with the confirm texts", async () => {
+    const TEXT = "Running Cleanup: dry run is off, so Cleanuparr will really remove downloads";
+    const fn = stubFetch(
+      (u) => (u.endsWith("/dashboard") ? json(data()) : undefined),
+      (u, i) => {
+        if (!(u.endsWith("/tools/cleanuparr/run") && i?.method === "POST")) return undefined;
+        const body = JSON.parse(String(i.body));
+        return body.confirmed ? json({ message: "Started" }) : json({ needsConfirm: [TEXT] }, 409);
+      },
+    );
+    wrap(<Dashboard />);
+    await userEvent.click(await screen.findByRole("button", { name: /run now/i }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(TEXT)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Run now" }));
+    expect(await screen.findByText(/Started/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const bodies = calls(fn, "POST", "/tools/cleanuparr/run").map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies).toEqual([{ jobId: "all" }, { jobId: "all", confirmed: [TEXT] }]);
+  });
+
+  it("toggle refused for an unsupported version toasts the reason", async () => {
+    stubFetch(
+      (u) => (u.endsWith("/dashboard") ? json(data()) : undefined),
+      (u, i) =>
+        u.endsWith("/tools/cleanuparr/jobs/all") && i?.method === "POST"
+          ? json({ readOnly: "Cleanuparr 3.0 is not supported by this Sweeparr — use Cleanuparr directly" }, 409)
+          : undefined,
+    );
+    wrap(<Dashboard />);
+    await userEvent.click(await screen.findByRole("button", { name: "Pause Cleanup" }));
+    expect(await screen.findByText(/3.0 is not supported/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("rows of one title's seasons get distinct keys", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const season = (n: number) => ({
+      titleId: 7, kind: "series", title: "Show", year: 2019, season: n, sizeBytes: 1e9,
+      badges: [], verdict: "remove", sources: ["streaming"],
+    });
+    stubFetch((u) => (u.endsWith("/dashboard") ? json(data({ items: [season(1), season(2)] })) : undefined));
+    wrap(<Dashboard />);
+    expect(await screen.findByText("Season 2")).toBeInTheDocument();
+    expect(screen.getByText("Season 1")).toBeInTheDocument();
+    expect(err.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
+    err.mockRestore();
+  });
 });

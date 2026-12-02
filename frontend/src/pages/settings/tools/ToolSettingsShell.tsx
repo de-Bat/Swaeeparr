@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { ApiError, apiGet, apiSend } from "../../../api";
+import { apiGet, apiSend, conflictOf as conflict } from "../../../api";
 import candStyles from "../../../candidates/Candidates.module.css";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import styles from "../Settings.module.css";
@@ -251,14 +251,6 @@ interface Props {
   actions?: ReactNode;
   /** Shown before saving until accepted; `accept` records the acknowledgement. */
   saveWarning?: { text: string; accept: () => Promise<unknown> };
-}
-
-function conflict(e: unknown): { needsConfirm?: string[]; readOnly?: string } | undefined {
-  if (!(e instanceof ApiError) || e.status !== 409 || !isObj(e.body)) return undefined;
-  const body = isObj(e.body.detail) ? e.body.detail : e.body;
-  const needsConfirm = Array.isArray(body.needsConfirm) ? (body.needsConfirm as string[]) : undefined;
-  const readOnly = typeof body.readOnly === "string" ? body.readOnly : undefined;
-  return needsConfirm || readOnly ? { needsConfirm, readOnly } : undefined;
 }
 
 export default function ToolSettingsShell({ toolId, name, supportedMajor, render, actions, saveWarning }: Props) {

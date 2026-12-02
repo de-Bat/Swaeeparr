@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { apiGet, apiSend } from "../../../api";
+import { apiGet, apiSend, conflictOf } from "../../../api";
 import candStyles from "../../../candidates/Candidates.module.css";
+import ConfirmDialog from "../../../components/ConfirmDialog";
 import dialogStyles from "../../../components/ConfirmDialog.module.css";
 import styles from "../Settings.module.css";
 import ToolSettingsShell, {
@@ -151,9 +152,19 @@ function RunDialog({ onClose }: { onClose: () => void }) {
     queryKey: statusKey(TOOL),
     queryFn: () => apiGet<{ jobs: Job[] }>(`/tools/${TOOL}/status`),
   });
+  // a run that really deletes (dry run off) comes back 409 needsConfirm: resent with the texts
+  const [confirm, setConfirm] = useState<{ jobId: string | null; texts: string[] } | null>(null);
   const run = useMutation({
-    mutationFn: (jobId: string | null) => apiSend<{ message: string }>("POST", `/tools/${TOOL}/run`, { jobId }),
+    mutationFn: (v: { jobId: string | null; confirmed?: string[] }) =>
+      apiSend<{ message: string }>("POST", `/tools/${TOOL}/run`, v.confirmed ? v : { jobId: v.jobId }),
+    onSuccess: () => setConfirm(null),
+    onError: (e, v) => {
+      const texts = conflictOf(e)?.needsConfirm;
+      setConfirm(texts ? { jobId: v.jobId, texts } : null);
+    },
   });
+  const conflict = conflictOf(run.error);
+  const runError = conflict?.needsConfirm ? null : (conflict?.readOnly ?? (run.error as Error | null)?.message);
   const jobs = (status.data?.jobs ?? []).filter((j) => j.canRun);
   return (
     <div className={dialogStyles.backdrop}>
@@ -171,7 +182,7 @@ function RunDialog({ onClose }: { onClose: () => void }) {
                 className={candStyles.btn}
                 aria-label={`Run ${j.name}`}
                 disabled={run.isPending}
-                onClick={() => run.mutate(j.id)}
+                onClick={() => run.mutate({ jobId: j.id })}
               >
                 Run
               </button>
@@ -180,9 +191,9 @@ function RunDialog({ onClose }: { onClose: () => void }) {
         </ul>
         {run.isPending && <p role="status">Running…</p>}
         {run.data && <p role="status">{run.data.message}</p>}
-        {run.error && <p role="alert">{(run.error as Error).message}</p>}
+        {runError && <p role="alert">{runError}</p>}
         <div className={dialogStyles.actions}>
-          <button type="button" disabled={run.isPending || jobs.length === 0} onClick={() => run.mutate(null)}>
+          <button type="button" disabled={run.isPending || jobs.length === 0} onClick={() => run.mutate({ jobId: null })}>
             Run enabled commands
           </button>
           <button type="button" onClick={onClose}>
@@ -190,6 +201,18 @@ function RunDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
+      {confirm && (
+        <ConfirmDialog
+          title="Run now?"
+          items={confirm.texts.map((t) => ({ key: t, label: t }))}
+          warning="Dry run is off in qbit_manage's config: this run really removes torrents or files."
+          confirmLabel="Run now"
+          defaultAddExclusion={false}
+          busy={run.isPending}
+          onConfirm={() => run.mutate({ jobId: confirm.jobId, confirmed: confirm.texts })}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
     </div>
   );
 }

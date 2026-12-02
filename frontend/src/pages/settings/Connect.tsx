@@ -127,6 +127,9 @@ export default function Connect() {
     onSuccess: ({ saved, savedTools }) => {
       for (const [name, view] of Object.entries(saved)) queryClient.setQueryData(connKey(name), view);
       for (const [id, view] of Object.entries(savedTools)) queryClient.setQueryData(toolKey(id), view);
+      // enabling/disabling a tool changes the tool list and the dashboard's tool cards
+      void queryClient.invalidateQueries({ queryKey: ["tools"], exact: true }); // the list; configs were just set
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       reset();
     },
   });
