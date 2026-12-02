@@ -537,3 +537,37 @@ async def test_removed_title_deletes_its_copies(sf):
     await run_scan(sf, clients([jf_movie("m2", tmdb=101)]))
     with sf() as s:
         assert s.scalars(select(Copy)).all() == []
+
+
+async def test_separate_jellyfin_items_same_tmdb_form_one_group(sf):
+    """I8: a second Jellyfin item for the same TMDB id joins the movie's duplicate group."""
+    from sweeparr.duplicates import copy_groups
+
+    a, b = jf_movie("m1"), jf_movie("m2", name="Movie (extra)")
+    a.copies = [_copy("a", "/m/Movie/Movie.2160p.mkv", size=50)]
+    b.copies = [_copy("b", "/m/Movie/Movie.extra.mkv", res=Res.HD, size=80)]
+    c = sub_clients([a, b], enabled=False)
+    c.radarr = FakeRadarr({100: 11}, {100: {"file_path": "/x/Movie/Movie.2160p.mkv"}})
+    await run_scan(sf, c)
+    with sf() as s:
+        (group,) = copy_groups(s).values()
+        rows = {r.jellyfin_item_id: r for r in group}
+    assert set(rows) == {"a", "b"}
+    assert rows["a"].tracked and not rows["b"].tracked
+    assert [k for k, r in rows.items() if r.keep] == ["a"]  # exactly one kept across both items
+
+
+async def test_user_keep_in_other_item_survives_rescan(sf):
+    a, b = jf_movie("m1"), jf_movie("m2")
+    a.copies = [_copy("a", "/m/Movie/a.mkv")]
+    b.copies = [_copy("b", "/m/Movie/b.mkv", res=Res.HD)]
+    c = sub_clients([a, b], enabled=False)
+    await run_scan(sf, c)
+    with sf() as s:
+        for r in s.scalars(select(Copy)):
+            r.keep, r.keep_by_user = r.jellyfin_item_id == "b", True
+        s.commit()
+    await run_scan(sf, c)
+    with sf() as s:
+        rows = {r.jellyfin_item_id: r for r in s.scalars(select(Copy))}
+    assert (rows["a"].keep, rows["b"].keep) == (False, True)

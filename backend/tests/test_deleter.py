@@ -13,7 +13,7 @@ from sweeparr.clients.radarr import RadarrMovie
 from sweeparr.deleter import DeleteOutcome, DeleteRequest, delete_items
 from sweeparr.domain import LocalMedia, Offer, Res, local_to_json
 from sweeparr.http import UpstreamError
-from sweeparr.models import Base, History, Service, Title, Unit
+from sweeparr.models import Base, Copy, History, Service, Title, Unit
 from sweeparr.scan import Clients
 from sweeparr.settings_store import seed_services
 
@@ -483,3 +483,36 @@ async def test_subtitle_recheck_keeps_movie_without_stream_data(sf):
     (o,) = await run(sf, c, [uid])
     assert (o.status, o.message) == ("skipped", "re-check: Hebrew subtitles unknown")
     assert radarr.calls == [] and unit_ids(sf) == [uid]
+
+
+async def test_remove_movie_with_untracked_copies_records_radarr_file_and_warns(sf):
+    """I3: Radarr deletes only its file; History/outcome say so and the extra copies stay listed."""
+    tid, uid = add_movie(sf, size=10 * 10**9)
+    with sf() as s:
+        s.add(Copy(title_id=tid, jellyfin_item_id="a", path="/movies/M/M.2160p.mkv",
+                   size_bytes=6 * 10**9, tracked=True, keep=True))
+        s.add(Copy(title_id=tid, jellyfin_item_id="b", path="/movies/M/M.1080p.mkv",
+                   size_bytes=4 * 10**9, tracked=False, keep=False))
+        s.commit()
+    (o,) = await run(sf, mk(), [uid])
+    warning = (
+        "1 untracked copy remains (4.0 GB): /movies/M/M.1080p.mkv — delete them from Duplicates "
+        "before removing the movie, or remove them manually"
+    )
+    assert (o.status, o.freed_bytes) == ("deleted", 6 * 10**9)
+    assert o.message == f"deleted; warning: {warning}"
+    (h,) = history(sf)
+    assert h.size_bytes == 6 * 10**9 and h.warnings_json == [warning]
+    with sf() as s:
+        assert len(s.scalars(select(Copy)).all()) == 2  # the Duplicates group survives
+
+
+async def test_remove_movie_single_copy_unchanged(sf):
+    tid, uid = add_movie(sf)
+    with sf() as s:
+        s.add(Copy(title_id=tid, jellyfin_item_id="a", path="/m/a.mkv", size_bytes=1000,
+                   tracked=True, keep=True))
+        s.commit()
+    (o,) = await run(sf, mk(), [uid])
+    assert (o.message, o.freed_bytes) == ("deleted", 1000)
+    assert not history(sf)[0].warnings_json

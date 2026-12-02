@@ -13,7 +13,14 @@ from sweeparr.api.schemas import CamelModel, PathMapping, load_general
 from sweeparr.db import get_session
 from sweeparr.deleter import delete_copies
 from sweeparr.domain import ServiceSettings
-from sweeparr.duplicates import deletable, group_status, res_name
+from sweeparr.duplicates import (
+    copy_groups,
+    deletable,
+    group_of,
+    group_status,
+    group_title,
+    res_name,
+)
 from sweeparr.media_paths import NOT_MOUNTED, map_path
 from sweeparr.models import Copy, Title, Unit
 from sweeparr.settings_store import SettingsStore
@@ -65,20 +72,14 @@ def _mappings(db: Session) -> list[PathMapping]:
     return load_general(SettingsStore(db)).media_path_mappings
 
 
-def _title_copies(db: Session, title_id: int) -> list[Copy]:
-    return list(db.scalars(select(Copy).where(Copy.title_id == title_id).order_by(Copy.id)))
-
-
 def duplicate_groups(db: Session) -> list[dict]:
-    """Every title with 2+ copies as a group view, largest reclaimable first."""
-    by_title: dict[int, list[Copy]] = {}
-    for c in db.scalars(select(Copy).order_by(Copy.id)):
-        by_title.setdefault(c.title_id, []).append(c)
+    """Every movie with 2+ copies (across Jellyfin items) as one group view, largest reclaimable
+    first. A group is shown under its Radarr-managed title."""
     services = services_map(db)
     mappings = _mappings(db)
     groups = []
-    for title_id, group in by_title.items():
-        title = db.get(Title, title_id)
+    for group in copy_groups(db).values():
+        title = group_title(db, group)
         if title is None or len(group) < 2:
             continue
         groups.append(_group_view(db, title, group, services, mappings))
@@ -100,13 +101,13 @@ async def keep(title_id: int, body: KeepBody, db: Session = Depends(get_db)) -> 
     async with scan._scan_lock:  # a scan replaces Copy rows; never interleave with it
         db.expire_all()
         title = db.get(Title, title_id)
-        group = _title_copies(db, title_id) if title is not None else []
+        group = group_of(db, title) if title is not None else []
         if not any(c.id == body.copy_id for c in group):
             raise HTTPException(404, "Copy not found (rescanned?)")
-        for c in group:
+        for c in group:  # the whole group, across Jellyfin items
             c.keep, c.keep_by_user = c.id == body.copy_id, True
         db.commit()
-        return _group_view(db, title, group, services_map(db), _mappings(db))
+        return _group_view(db, group_title(db, group) or title, group, services_map(db), _mappings(db))
 
 
 class CopyOutcomeView(OutcomeView):

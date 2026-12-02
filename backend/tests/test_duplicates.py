@@ -84,9 +84,11 @@ def test_no_tracked_copy_nothing_deletable():
 # ---- API --------------------------------------------------------------------------------------
 
 
-def seed_group(n_copies=2, kept_tracked=True, name="Dune", size=100):
+def seed_group(n_copies=2, kept_tracked=True, name="Dune", size=100, tmdb=None):
     with get_session() as s:
-        t = Title(kind="movie", name=name, year=2021, poster_url="http://p", tmdb_id=100,
+        if tmdb is None:  # each seeded title is its own movie unless told otherwise
+            tmdb = 100 + len(s.scalars(select(Title)).all())
+        t = Title(kind="movie", name=name, year=2021, poster_url="http://p", tmdb_id=tmdb,
                   radarr_id=11, jellyfin_id="m1")
         s.add(t)
         s.flush()
@@ -248,6 +250,11 @@ async def test_delete_refuses_kept_and_tracked(sf, media):
     out = await delete_copies(sf, mk(jf), [k])
     assert [(o.status, o.message) for o in out] == [("skipped", "kept copy")]
     # user keeps the extra copy -> the tracked one is still protected
+    with sf() as s:
+        for model in (Copy, Title):
+            for r in s.scalars(select(model)):
+                s.delete(r)
+        s.commit()
     tid, (k, e) = add_group(sf, kept=1)
     out = await delete_copies(sf, mk(jf), [k])
     assert [(o.status, o.message) for o in out] == [("skipped", "managed by Radarr")]
@@ -343,6 +350,86 @@ async def test_radarr_fetched_once_per_batch(sf, media):
     assert out[0].status == "deleted"
     assert out[1].message == "file not found"  # same file, already gone
     assert radarr.calls == 1
+
+
+# ---- groups across separate Jellyfin items (I8) ---------------------------------------------
+
+
+class FakeJellyfinById:
+    """Separate Jellyfin items of one movie: {jellyfin_id: [CopyInfo]}; missing id -> None."""
+
+    def __init__(self, items):
+        self.items, self.fetched, self.refreshes = items, [], 0
+
+    async def movie_item(self, jellyfin_id):
+        self.fetched.append(jellyfin_id)
+        if jellyfin_id not in self.items:
+            return None
+        return JfTitle(jellyfin_id, "movie", "Dune", None, 2021, 100, None, None, "http://p",
+                       False, copies=list(self.items[jellyfin_id]))
+
+    async def refresh(self):
+        self.refreshes += 1
+
+
+def add_split_group(factory, kept_tracked=True):
+    """Dune as two Jellyfin items: m1 holds Radarr's file (v0), m2 an extra copy (v1)."""
+    with factory() as s:
+        ids = []
+        for jid, name, (item, path, res, size, tracked) in (
+            ("m1", "Dune", ("v0", TRACKED, 2, 100, True)),
+            ("m2", "Dune (extra)", ("v1", EXTRA, 1, 200, False)),
+        ):
+            t = Title(kind="movie", name=name, year=2021, tmdb_id=100, radarr_id=11, jellyfin_id=jid)
+            s.add(t)
+            s.flush()
+            c = Copy(title_id=t.id, jellyfin_item_id=item, path=path, res=res, size_bytes=size,
+                     tracked=tracked, keep=tracked == kept_tracked)
+            s.add(c)
+            s.flush()
+            ids.append((t.id, c.id))
+        s.commit()
+        return ids
+
+
+def test_api_groups_separate_items_once(authed):
+    save_mapping()
+    (t1, k), (t2, e) = add_split_group(get_session)
+    (g,) = authed.get(f"{API}/duplicates").json()
+    assert (g["titleId"], g["title"], g["status"]) == (t1, "Dune", "ok")
+    copies = {c["copyId"]: c for c in g["copies"]}
+    assert set(copies) == {k, e}
+    assert copies[e]["deletable"] is True and copies[k]["reason"] == "kept copy"
+    # keep via either title switches the whole group
+    r = authed.post(f"{API}/duplicates/{t2}/keep", json={"copyId": e})
+    assert r.status_code == 200 and r.json()["status"] == "import_first"
+    with get_session() as s:
+        assert {c.id: c.keep for c in s.scalars(select(Copy))} == {k: False, e: True}
+
+
+async def test_delete_rechecks_every_item_in_group(sf, media):
+    (t1, k), (t2, e) = add_split_group(sf)
+    jf = FakeJellyfinById({"m1": [FRESH[0]], "m2": [FRESH[1]]})
+    (o,) = await delete_copies(sf, mk(jf), [e])
+    assert (o.status, o.copy_id, o.freed_bytes) == ("deleted", e, 200)
+    assert sorted(jf.fetched) == ["m1", "m2"]
+    assert files(media) == ["Dune.2160p.mkv"]
+
+
+async def test_delete_skips_when_other_item_of_group_gone(sf, media):
+    (t1, k), (t2, e) = add_split_group(sf)
+    jf = FakeJellyfinById({"m2": [FRESH[1]]})  # the item holding the kept copy vanished
+    (o,) = await delete_copies(sf, mk(jf), [e])
+    assert (o.status, o.message) == ("skipped", "could not re-check: movie not found in Jellyfin")
+    assert len(files(media)) == 2
+
+
+async def test_delete_split_group_still_protects_radarr_file(sf, media):
+    (t1, k), (t2, e) = add_split_group(sf, kept_tracked=False)
+    jf = FakeJellyfinById({"m1": [FRESH[0]], "m2": [FRESH[1]]})
+    (o,) = await delete_copies(sf, mk(jf), [k])
+    assert (o.status, o.message) == ("skipped", "managed by Radarr")
+    assert len(files(media)) == 2
 
 
 # ---- HTTP: delete, keep lock, media-path test ---------------------------------------------

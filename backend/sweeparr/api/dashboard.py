@@ -16,6 +16,7 @@ from sweeparr.api.duplicates import duplicate_groups
 from sweeparr.api.system import SCAN_KEY, TOOLS_KEY, _now_iso, summarize
 from sweeparr.db import get_session
 from sweeparr.domain import Verdict
+from sweeparr.duplicates import copy_groups, group_key, radarr_freed_bytes
 from sweeparr.models import History, Unit
 from sweeparr.settings_store import SettingsStore
 from sweeparr.tools import TOOLS, make_tool
@@ -95,14 +96,32 @@ def build_dashboard_data(db: Session) -> dict:
     groups = duplicate_groups(db)
     groups_by_title = {g["titleId"]: g for g in groups}
 
+    copies = copy_groups(db)
+
     def total(verdict: Verdict) -> tuple[int, int]:
-        sizes = [u.size_bytes for u, _ in units if u.verdict == verdict.value]
-        return sum(sizes), len(sizes)
+        """(bytes the arr delete frees, unit count). A movie with extra copies frees only Radarr's
+        file, once per movie even when several Jellyfin items of it are candidates."""
+        size, count, seen = 0, 0, set()
+        for u, t in units:
+            if u.verdict != verdict.value:
+                continue
+            count += 1
+            if t.kind != "movie":
+                size += u.size_bytes
+                continue
+            key = group_key(t)
+            group = copies.get(key, [])
+            if len(group) >= 2 and any(c.tracked for c in group):
+                if key in seen:
+                    continue
+                seen.add(key)
+            size += radarr_freed_bytes(u.size_bytes, group)
+        return size, count
 
     remove_bytes, remove_count = total(Verdict.REMOVE)
     likely_bytes, likely_count = total(Verdict.LIKELY)
-    remove_titles = {t.id for u, t in units if u.verdict == Verdict.REMOVE.value}
-    duplicates_bytes = sum(_deletable_bytes(g) for g in groups if g["titleId"] not in remove_titles)
+    # extra copies are not freed by the arr delete, so they never double count with it
+    duplicates_bytes = sum(_deletable_bytes(g) for g in groups)
 
     items, merged = [], set()
     for u, t in units:

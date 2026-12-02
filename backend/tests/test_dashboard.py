@@ -68,7 +68,7 @@ def add_copies(title_id, kept=10, extra=4):
 
 def test_dashboard_totals_no_double_count(authed, seed):
     _map()
-    uid = seed("Both", size=10 * GB, subs=["he"])
+    uid = seed("Both", size=14 * GB, subs=["he"])  # unit size = both copies
     with get_session() as s:
         tid = s.scalars(select(Title)).first().id
     add_copies(tid, extra=4)
@@ -80,17 +80,19 @@ def test_dashboard_totals_no_double_count(authed, seed):
         dup_tid = t.id
     add_copies(dup_tid, extra=3)
     body = authed.get(f"{API}/dashboard").json()
+    # I3: deleting "Both" through Radarr frees only Radarr's 10 GB file; its 4 GB extra copy is
+    # reclaimable from Duplicates, so it counts there (once) and not in the Remove total
     assert body["totals"]["reclaimableBytes"] == 10 * GB
-    assert body["totals"]["duplicatesBytes"] == 3 * GB
+    assert body["totals"]["duplicatesBytes"] == 7 * GB
     both = [i for i in body["items"] if i["titleId"] == tid]
     assert len(both) == 1
     assert both[0]["sources"] == ["streaming", "duplicates"]
-    assert both[0]["sizeBytes"] == 10 * GB and both[0]["unitId"] == uid
+    assert both[0]["sizeBytes"] == 14 * GB and both[0]["unitId"] == uid
     dup = [i for i in body["items"] if i["titleId"] == dup_tid]
     assert dup[0]["sources"] == ["duplicates"] and dup[0]["sizeBytes"] == 3 * GB
     sw = body["sweeparr"]
     assert (sw["removeCount"], sw["removeBytes"], sw["duplicateGroups"]) == (1, 10 * GB, 2)
-    assert sw["duplicatesBytes"] == 3 * GB
+    assert sw["duplicatesBytes"] == 7 * GB
 
 
 def test_dashboard_unmapped_duplicates_not_counted(authed, seed):
@@ -167,3 +169,20 @@ def test_widget_backward_compatible(authed, seed):
     assert body["reclaimableBytes"] == 100 and body["removeCount"] == 1
     assert body["likelyBytes"] == 0 and body["likelyCount"] == 0
     assert body["duplicatesBytes"] == 0 and body["freed30dBytes"] == 9
+
+
+def test_dashboard_counts_radarr_file_once_for_split_movie(authed, seed):
+    """I3/I8: two Jellyfin items of one movie, both Remove: Radarr's file counted once."""
+    seed("A", size=10 * GB, subs=["he"])
+    seed("A2", size=4 * GB, subs=["he"])
+    with get_session() as s:
+        t1, t2 = s.scalars(select(Title).order_by(Title.id)).all()
+        t1.tmdb_id = t2.tmdb_id = 555
+        s.add(Copy(title_id=t1.id, jellyfin_item_id="a", path="/movies/a.mkv", res=2,
+                   size_bytes=10 * GB, tracked=True, keep=True))
+        s.add(Copy(title_id=t2.id, jellyfin_item_id="b", path="/movies/b.mkv", res=1,
+                   size_bytes=4 * GB, tracked=False, keep=False))
+        s.commit()
+    body = authed.get(f"{API}/dashboard").json()
+    assert body["totals"]["reclaimableBytes"] == 10 * GB
+    assert body["sweeparr"]["removeCount"] == 2 and body["sweeparr"]["duplicateGroups"] == 1

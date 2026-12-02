@@ -21,7 +21,7 @@ from sweeparr.domain import (
     offer_to_json,
 )
 from sweeparr.http import UpstreamError
-from sweeparr.duplicates import copy_res, suggest_keep
+from sweeparr.duplicates import copy_res, resolve_keeps
 from sweeparr.models import Copy, Service, Title, Unit
 from sweeparr.rules import combine, evaluate, evaluate_subtitle_age
 from sweeparr.settings_store import SettingsStore
@@ -122,15 +122,19 @@ def _naive_utc(dt: datetime | None) -> datetime | None:
 
 
 def _sync_copies(session, title_id: int, t: JfTitle, radarr_path: str | None) -> None:
+    """Replace the title's Copy rows; keep choices carry over by Jellyfin id and are settled per
+    group (across titles) by duplicates.resolve_keeps at the end of the scan."""
     old = {
         c.jellyfin_item_id: c for c in session.scalars(select(Copy).where(Copy.title_id == title_id))
     }
-    chosen = {c.jellyfin_item_id: (c.keep, c.keep_by_user) for c in old.values() if c.keep_by_user}
+    carried = {c.jellyfin_item_id: (c.keep, c.keep_by_user) for c in old.values()}
     for c in old.values():
         session.delete(c)
     session.flush()
-    rows = [
-        Copy(
+    rows = []
+    for ci in t.copies:
+        keep, keep_by_user = carried.get(ci.item_id, (False, False))
+        rows.append(Copy(
             title_id=title_id,
             jellyfin_item_id=ci.item_id,
             path=ci.path,
@@ -139,17 +143,9 @@ def _sync_copies(session, title_id: int, t: JfTitle, radarr_path: str | None) ->
             hebrew_subs=ci.hebrew_subs,
             size_bytes=ci.size_bytes,
             tracked=_same_file(ci.path, radarr_path),
-        )
-        for ci in t.copies
-    ]
-    user_kept = next((r for r in rows if chosen.get(r.jellyfin_item_id, (False,))[0]), None)
-    if user_kept is not None:  # the user's choice still exists: exactly that copy is kept
-        for r in rows:
-            r.keep, r.keep_by_user = r is user_kept, r.jellyfin_item_id in chosen
-    else:  # no choice, or the chosen copy vanished: re-suggest for the whole group
-        suggested = suggest_keep(rows)
-        for r in rows:
-            r.keep, r.keep_by_user = r is suggested, False
+            keep=keep,
+            keep_by_user=keep_by_user,
+        ))
     session.add_all(rows)
 
 
@@ -295,4 +291,7 @@ async def run_scan(session_factory, clients: Clients) -> ScanResult:
         return ScanResult(error="scan already running")
     async with _scan_lock:
         with session_factory() as session:
-            return await _run(session, clients)
+            result = await _run(session, clients)
+            resolve_keeps(session)  # also after an early stop: one kept copy per group
+            session.commit()
+            return result

@@ -18,7 +18,13 @@ from sweeparr.api.schemas import PathMapping, load_general
 from sweeparr.clients._base import PartialDeleteError
 from sweeparr.domain import Evaluation, Offer, Verdict, local_from_json
 from sweeparr.http import UpstreamError
-from sweeparr.duplicates import copy_res, deletable
+from sweeparr.duplicates import (
+    copy_res,
+    deletable,
+    group_of,
+    radarr_freed_bytes,
+    remaining_copies_warning,
+)
 from sweeparr.media_paths import map_path, safe_file_for_delete
 from sweeparr.models import Copy, History, Title, Unit
 from sweeparr.rules import NEVER_SUGGEST, STREAMING_RULE, SUBTITLE_RULE
@@ -171,13 +177,16 @@ class _Batch:
         self.session.commit()
         return row.id
 
-    async def finish(self, unit_id, t: Title, season, size, ev, actions, delete_units, clear) -> None:
+    async def finish(
+        self, unit_id, t: Title, season, size, ev, actions, delete_units, clear, warnings=()
+    ) -> None:
         """Success path. History row + unit removal are committed BEFORE any side step."""
-        hid = self.record(t, season, size, self.service_name(ev), actions, [])
+        hid = self.record(t, season, size, self.service_name(ev), actions, list(warnings))
         for u in delete_units:
             self.session.delete(u)
         self.session.commit()
-        o = self.add(unit_id, t.id, "deleted", "deleted", size)
+        message = "; ".join(["deleted", *(f"warning: {w}" for w in warnings)])
+        o = self.add(unit_id, t.id, "deleted", message, size)
         self.history_ids[id(o)] = hid
         seerr = self.clients.jellyseerr
         if clear and seerr is not None and t.tmdb_id is not None:
@@ -245,12 +254,19 @@ class _Batch:
             def call():
                 return self.clients.sonarr.delete_season(t.sonarr_id, u.season)
 
-        actions = await self.run_arr(call, t, unit_id, u.season, u.size_bytes, ev)
+        size, warnings = u.size_bytes, []
+        if t.kind == "movie":
+            # Radarr deletes only its own file: extra copies stay (and keep their Duplicates group)
+            copies = group_of(self.session, t)
+            size = radarr_freed_bytes(u.size_bytes, copies)
+            warning = remaining_copies_warning(copies)
+            warnings = [warning] if warning else []
+        actions = await self.run_arr(call, t, unit_id, u.season, size, ev)
         if actions is None:
             return
         # Jellyseerr clear wipes the whole media entry: only safe for movies
         await self.finish(
-            unit_id, t, u.season, u.size_bytes, ev, list(actions), [u], t.kind == "movie"
+            unit_id, t, u.season, size, ev, list(actions), [u], t.kind == "movie", warnings
         )
 
     async def delete_whole_series(self, title_id: int, requested_units: list[int]) -> None:
@@ -366,36 +382,45 @@ class _CopyBatch:
                 self._radarr = f"could not re-check: {_describe(exc)}"
         return self._radarr
 
-    async def fresh_group(self, t: Title, kept_item_id: str) -> tuple[list[Copy], str | None] | str:
-        """(the title's copies rebuilt from fresh Jellyfin + Radarr data, Radarr's file path),
-        or why not."""
+    async def fresh_group(
+        self, t: Title, stored: list[Copy], kept_item_id: str
+    ) -> tuple[list[Copy], str | None] | str:
+        """(the group's copies rebuilt from fresh Jellyfin data for every title in the group + fresh
+        Radarr data, Radarr's file path), or why not."""
         if self.clients.radarr is None:
             return "Radarr is not configured"
         info = await self.radarr_info()
         if isinstance(info, str):
             return info
-        try:
-            item = await self.clients.jellyfin.movie_item(t.jellyfin_id)
-        except Exception as exc:  # read-only step: any failure skips this copy, never the batch
-            return f"could not re-check: {_describe(exc)}"
-        if item is None:
-            return "could not re-check: movie not found in Jellyfin"
         rmovie = info.get(t.tmdb_id) if t.tmdb_id is not None else None
         radarr_path = rmovie.file_path if rmovie else None
-        group = [
-            Copy(
-                title_id=t.id,
-                jellyfin_item_id=ci.item_id,
-                path=ci.path,
-                res=copy_res(ci),
-                hdr=ci.hdr,
-                hebrew_subs=ci.hebrew_subs,
-                size_bytes=ci.size_bytes,
-                tracked=scan._same_file(ci.path, radarr_path),
-                keep=bool(kept_item_id) and ci.item_id == kept_item_id,
+        group: list[Copy] = []
+        for title_id in dict.fromkeys(c.title_id for c in stored):
+            member = self.session.get(Title, title_id)
+            if member is None or not member.jellyfin_id:
+                return "could not re-check: movie not found in Jellyfin"
+            try:
+                item = await self.clients.jellyfin.movie_item(member.jellyfin_id)
+            except Exception as exc:  # read-only step: any failure skips this copy, never the batch
+                return f"could not re-check: {_describe(exc)}"
+            if item is None:
+                return "could not re-check: movie not found in Jellyfin"
+            if t.tmdb_id is not None and item.tmdb_id != t.tmdb_id:
+                return "copy changed since the last scan; rescan first"
+            group.extend(
+                Copy(
+                    title_id=member.id,
+                    jellyfin_item_id=ci.item_id,
+                    path=ci.path,
+                    res=copy_res(ci),
+                    hdr=ci.hdr,
+                    hebrew_subs=ci.hebrew_subs,
+                    size_bytes=ci.size_bytes,
+                    tracked=scan._same_file(ci.path, radarr_path),
+                    keep=bool(kept_item_id) and ci.item_id == kept_item_id,
+                )
+                for ci in item.copies
             )
-            for ci in item.copies
-        ]
         return group, radarr_path
 
     def is_radarr_file(self, target: Copy, local: Path, radarr_path: str | None) -> bool:
@@ -425,14 +450,16 @@ class _CopyBatch:
         if not row.jellyfin_item_id:
             b.add(None, t.id, "skipped", "copy has no Jellyfin id")
             return
-        stored = list(self.session.scalars(select(Copy).where(Copy.title_id == t.id)))
+        stored = group_of(self.session, t)  # every Jellyfin item of this movie
         kept = next((c for c in stored if c.keep), None)
-        fresh = await self.fresh_group(t, kept.jellyfin_item_id if kept else "")
+        fresh = await self.fresh_group(t, stored, kept.jellyfin_item_id if kept else "")
         if isinstance(fresh, str):
             b.add(None, t.id, "skipped", fresh)
             return
         group, radarr_path = fresh
-        target = next((c for c in group if c.jellyfin_item_id == row.jellyfin_item_id), None)
+        target = next(
+            (c for c in group if c.jellyfin_item_id == row.jellyfin_item_id and c.title_id == t.id), None
+        )
         if target is None:
             b.add(None, t.id, "skipped", "copy no longer present in Jellyfin")
             return
