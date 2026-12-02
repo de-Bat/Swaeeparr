@@ -190,3 +190,35 @@ def test_local_json_roundtrip_without_audio_langs():
     assert local_from_json(old).audio_langs is None
     m = LocalMedia(Res.HD, False, 5, None, ["heb"])
     assert local_from_json(local_to_json(m)) == m
+
+
+@respx.mock
+async def test_no_stream_data_means_subs_and_res_unknown(jf):
+    """C1/M3: empty MediaStreams never reads as "no Hebrew subtitles"; copy resolution unknown."""
+    movies = {"Items": [{"Id": "x", "Name": "X", "MediaSources": [{"Id": "s", "Size": 5, "MediaStreams": []}]}]}
+    mock_library(movies=movies, series={"Items": []}, episodes={"Items": []})
+    [t] = await jf.library()
+    local = t.units[0][1]
+    assert local.local_hebrew_subs is None
+    assert local.res == Res.UHD  # streaming rule stays conservative
+    assert t.copies[0].res is None and t.copies[0].hebrew_subs is False
+
+
+def test_item_subs_any_true_else_unknown_else_false():
+    from sweeparr.clients.jellyfin import _item_media
+
+    sub = {"Type": "Subtitle", "Language": "heb"}
+    vid = {"Type": "Video", "Width": 1920}
+    item = lambda *sources: {"MediaSources": [{"MediaStreams": s} for s in sources]}  # noqa: E731
+    assert _item_media(item([vid, sub], [])).local_hebrew_subs is True
+    assert _item_media(item([vid], [])).local_hebrew_subs is None
+    assert _item_media(item([vid], [vid])).local_hebrew_subs is False
+
+
+def test_season_subs_unknown_propagates():
+    from sweeparr.clients.jellyfin import _season_media
+
+    m = lambda subs: LocalMedia(Res.HD, False, 1, subs)  # noqa: E731
+    assert _season_media([m(True), m(True)]).local_hebrew_subs is True
+    assert _season_media([m(True), m(None)]).local_hebrew_subs is None
+    assert _season_media([m(None), m(False)]).local_hebrew_subs is False

@@ -13,7 +13,7 @@ from sweeparr.api.schemas import CamelModel, PathMapping, load_general
 from sweeparr.db import get_session
 from sweeparr.deleter import delete_copies
 from sweeparr.domain import ServiceSettings
-from sweeparr.duplicates import deletable, group_status
+from sweeparr.duplicates import deletable, group_status, res_name
 from sweeparr.media_paths import NOT_MOUNTED, map_path
 from sweeparr.models import Copy, Title, Unit
 from sweeparr.settings_store import SettingsStore
@@ -29,7 +29,7 @@ def _copy_view(c: Copy, group: list[Copy], mappings: list[PathMapping]) -> dict:
     return {
         "copyId": c.id,
         "path": c.path,
-        "res": c.res,
+        "res": res_name(c.res),
         "hdr": c.hdr,
         "hebrewSubs": c.hebrew_subs,
         "sizeBytes": c.size_bytes,

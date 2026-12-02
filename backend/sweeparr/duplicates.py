@@ -6,13 +6,23 @@ Radarr's own copy is the one kept. Missing or ambiguous data = keep.
 
 from typing import Literal
 
+from sweeparr.domain import CopyInfo, Res
 from sweeparr.models import Copy
 
 GroupStatus = Literal["ok", "import_first", "no_tracked"]
+UNKNOWN_RES = -1  # Copy.res when Jellyfin reported no video width: ranks below SD
+
+
+def copy_res(ci: CopyInfo) -> int:
+    return UNKNOWN_RES if ci.res is None else int(ci.res)
+
+
+def res_name(res: int) -> str:
+    return Res(res).name if res in iter(Res) else "Unknown"
 
 
 def keep_rank(c: Copy) -> tuple:
-    """Keep order: resolution, then HDR/DV, then Hebrew subtitles, then larger size."""
+    """Keep order: resolution (unknown lowest), then HDR/DV, then Hebrew subtitles, then larger size."""
     return (c.res, c.hdr, c.hebrew_subs, c.size_bytes)
 
 

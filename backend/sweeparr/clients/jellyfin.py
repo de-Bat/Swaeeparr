@@ -42,16 +42,29 @@ def _is_hebrew(lang) -> bool:
     return str(lang).lower().replace("_", "-").split("-")[0] in _HEBREW
 
 
-def _version(source: dict) -> tuple[Res, bool, int, bool]:
-    """(res, hdr, size, has_hebrew_subs) of one MediaSource."""
+@dataclass
+class _Version:
+    res: Res  # unknown width -> UHD (conservative for the streaming rule)
+    res_known: bool
+    hdr: bool
+    size: int
+    subs: bool | None  # None: Jellyfin reported no stream data
+
+
+def _version(source: dict) -> _Version:
+    """One MediaSource. Missing stream data never reads as "no Hebrew subtitles"."""
     streams = source.get("MediaStreams") or []
     video = next((s for s in streams if s.get("Type") == "Video"), {})
     width = video.get("Width") or 0
     res = res_from_width(width) if width > 0 else Res.UHD  # unknown -> conservative
     rng = video.get("VideoRangeType") or video.get("VideoRange")
     hdr = rng not in _SDR
-    subs = any(s.get("Type") == "Subtitle" and _is_hebrew(s.get("Language")) for s in streams)
-    return res, hdr, int(source.get("Size") or 0), subs
+    subs = (
+        any(s.get("Type") == "Subtitle" and _is_hebrew(s.get("Language")) for s in streams)
+        if streams
+        else None
+    )
+    return _Version(res, width > 0, hdr, int(source.get("Size") or 0), subs)
 
 
 def _audio_langs(item: dict) -> list[str] | None:
@@ -70,14 +83,14 @@ def _audio_langs(item: dict) -> list[str] | None:
 def _copies(item: dict) -> list[CopyInfo]:
     out = []
     for source in item.get("MediaSources") or []:
-        res, hdr, size, subs = _version(source)
+        v = _version(source)
         out.append(CopyInfo(
             item_id=str(source.get("Id") or ""),
             path=source.get("Path") or "",
-            res=res,
-            hdr=hdr,
-            hebrew_subs=subs,
-            size_bytes=size,
+            res=v.res if v.res_known else None,
+            hdr=v.hdr,
+            hebrew_subs=v.subs is True,
+            size_bytes=v.size,
         ))
     return out
 
@@ -99,27 +112,43 @@ def _date(value) -> datetime | None:
         return None
 
 
+def _subs(values: list[bool | None]) -> bool | None:
+    """True if any is True, None if any is unknown, else False."""
+    if any(v is True for v in values):
+        return True
+    if any(v is None for v in values):
+        return None
+    return False
+
+
 def _item_media(item: dict) -> LocalMedia | None:
-    """One movie/episode: best version's res/hdr, summed size, any Hebrew subs."""
+    """One movie/episode: best version's res/hdr, summed size, any Hebrew subs (None = unknown)."""
     versions = [_version(s) for s in item.get("MediaSources") or []]
     if not versions:
         return None
-    best = max(versions, key=lambda v: (v[0], v[1]))
+    best = max(versions, key=lambda v: (v.res, v.hdr))
     return LocalMedia(
-        res=best[0],
-        hdr=best[1],
-        size_bytes=sum(v[2] for v in versions),
-        local_hebrew_subs=any(v[3] for v in versions),
+        res=best.res,
+        hdr=best.hdr,
+        size_bytes=sum(v.size for v in versions),
+        local_hebrew_subs=_subs([v.subs for v in versions]),
         audio_langs=_audio_langs(item),
     )
 
 
 def _season_media(items: list[LocalMedia]) -> LocalMedia:
+    subs = [m.local_hebrew_subs for m in items]
+    if all(v is True for v in subs):
+        season_subs: bool | None = True
+    elif any(v is False for v in subs):
+        season_subs = False
+    else:
+        season_subs = None
     return LocalMedia(
         res=min(m.res for m in items),
         hdr=any(m.hdr for m in items),
         size_bytes=sum(m.size_bytes for m in items),
-        local_hebrew_subs=all(m.local_hebrew_subs for m in items),
+        local_hebrew_subs=season_subs,
     )
 
 

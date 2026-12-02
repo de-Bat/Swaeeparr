@@ -505,3 +505,35 @@ async def test_subtitle_rule_skips_unmanaged(sf):
     u = units(sf)[0]
     assert u.verdict != "remove"
     assert u.rules_json == []
+
+
+def _no_streams_movie():
+    """A Jellyfin movie whose MediaSources carry no stream data (C1)."""
+    from sweeparr.clients.jellyfin import _item_media
+
+    t = jf_movie()
+    t.units = [(None, _item_media({"MediaSources": [{"Size": 1000, "MediaStreams": []}]}))]
+    return t
+
+
+@pytest.mark.parametrize("bazarr", [None, False])
+async def test_subtitle_rule_keeps_movie_without_stream_data(sf, bazarr):
+    radarr = FakeRadarr(
+        {100: 11}, {100: {"added": NOW - timedelta(days=90), "original_language": "english"}}
+    )
+    kw = {} if bazarr is None else {"bazarr": FakeBazarr(bazarr)}
+    c = clients([_no_streams_movie()], FakeJW(offers=[]), radarr=radarr, **kw)
+    c.subtitle_rule = (True, 30)
+    await run_scan(sf, c)
+    u = units(sf)[0]
+    assert u.verdict != "remove" and u.rules_json == []
+    assert u.local_json["local_hebrew_subs"] is None
+
+
+async def test_removed_title_deletes_its_copies(sf):
+    t = jf_movie()
+    t.copies = [_copy("a", "/m/a.mkv"), _copy("b", "/m/b.mkv")]
+    await run_scan(sf, clients([t, jf_movie("m2", tmdb=101)]))
+    await run_scan(sf, clients([jf_movie("m2", tmdb=101)]))
+    with sf() as s:
+        assert s.scalars(select(Copy)).all() == []

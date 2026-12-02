@@ -287,7 +287,8 @@ def test_toggle_rejects_unsafe_job_id(authed, fake, job_id):
 
 @pytest.mark.parametrize(
     "changes",
-    [{"general": None}, {"general": "x"}, {"general": {"bogus": 1}}, {"general": {"dryRun": "off"}}],
+    [{"general": None}, {"general": "x"}, {"general": {"bogus": 1}}, {"general": {"dryRun": "off"}},
+     {"general": {"dryRun": None}}],  # I9: null would skip the dryRun=false confirm
 )
 def test_settings_put_rejects_off_shape_changes_422(authed, fake, changes):
     _configure()

@@ -463,3 +463,23 @@ async def test_both_rules_deletes_when_streaming_gone_but_subtitles_hold(sf):
     (o,) = await run(sf, c, [uid])
     assert o.status == "deleted"
     assert history(sf)[0].service_name == "No Hebrew subtitles"
+
+
+async def test_subtitle_recheck_keeps_movie_without_stream_data(sf):
+    """C1: fresh Jellyfin item with empty MediaStreams -> "Hebrew subtitles unknown", nothing deleted."""
+    from sweeparr.clients.jellyfin import _item_media
+
+    tid, uid = add_sub_movie(sf)
+    local = _item_media({"MediaSources": [{"Size": 1000, "MediaStreams": []}]})
+    item = JfTitle("jf1", "movie", "Movie100", None, 2020, 100, None, None, "", False, [(None, local)])
+
+    class EnglishRadarr(FakeRadarr):
+        async def movies_info(self):
+            return {100: RadarrMovie(11, NOW - timedelta(days=90), "english", None)}
+
+    radarr = EnglishRadarr()
+    c = sub_mk(item=item)
+    c.radarr = radarr
+    (o,) = await run(sf, c, [uid])
+    assert (o.status, o.message) == ("skipped", "re-check: Hebrew subtitles unknown")
+    assert radarr.calls == [] and unit_ids(sf) == [uid]

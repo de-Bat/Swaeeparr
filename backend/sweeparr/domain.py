@@ -54,7 +54,7 @@ class CopyInfo:
 
     item_id: str
     path: str
-    res: Res
+    res: Res | None  # None: Jellyfin reported no video width
     hdr: bool
     hebrew_subs: bool
     size_bytes: int

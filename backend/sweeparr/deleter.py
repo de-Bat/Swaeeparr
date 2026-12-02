@@ -18,7 +18,7 @@ from sweeparr.api.schemas import PathMapping, load_general
 from sweeparr.clients._base import PartialDeleteError
 from sweeparr.domain import Evaluation, Offer, Verdict, local_from_json
 from sweeparr.http import UpstreamError
-from sweeparr.duplicates import deletable
+from sweeparr.duplicates import copy_res, deletable
 from sweeparr.media_paths import map_path, safe_file_for_delete
 from sweeparr.models import Copy, History, Title, Unit
 from sweeparr.rules import NEVER_SUGGEST, STREAMING_RULE, SUBTITLE_RULE
@@ -90,8 +90,8 @@ class _Batch:
             bazarr_subs = None
             if c.bazarr is not None and local.local_hebrew_subs is not True:
                 bazarr_subs = await c.bazarr.has_subs("movie", t.radarr_id)
-                if bazarr_subs is not None:
-                    local.local_hebrew_subs = bazarr_subs
+                if bazarr_subs is True:  # same as the scan: never overrides unknown with "no"
+                    local.local_hebrew_subs = True
             return scan.subtitle_evaluation(c, local, rmovie, item.date_created, bazarr_subs)
         except Exception as exc:  # read-only step: any failure skips this item, never the batch
             return f"could not re-check: {_describe(exc)}"
@@ -387,7 +387,7 @@ class _CopyBatch:
                 title_id=t.id,
                 jellyfin_item_id=ci.item_id,
                 path=ci.path,
-                res=int(ci.res),
+                res=copy_res(ci),
                 hdr=ci.hdr,
                 hebrew_subs=ci.hebrew_subs,
                 size_bytes=ci.size_bytes,

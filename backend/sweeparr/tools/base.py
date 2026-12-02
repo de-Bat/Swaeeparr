@@ -242,6 +242,8 @@ def _change_problems(recorded: Any, changes: dict, path: str = "") -> list[str]:
         sub = f"{path}.{key}" if path else key
         if not isinstance(recorded, dict) or key not in recorded:
             out.append(sub)  # added field
+        elif new is None and recorded[key] != "null":
+            out.append(sub)  # null would slip past the destructive confirm ("path=value" never matches)
         elif isinstance(new, dict) and isinstance(recorded[key], dict):
             out.extend(_change_problems(recorded[key], new, sub))  # partial section is fine
         elif _shape_changes(recorded[key], shape_of(new), sub):

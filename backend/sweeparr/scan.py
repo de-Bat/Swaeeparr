@@ -21,7 +21,7 @@ from sweeparr.domain import (
     offer_to_json,
 )
 from sweeparr.http import UpstreamError
-from sweeparr.duplicates import suggest_keep
+from sweeparr.duplicates import copy_res, suggest_keep
 from sweeparr.models import Copy, Service, Title, Unit
 from sweeparr.rules import combine, evaluate, evaluate_subtitle_age
 from sweeparr.settings_store import SettingsStore
@@ -134,7 +134,7 @@ def _sync_copies(session, title_id: int, t: JfTitle, radarr_path: str | None) ->
             title_id=title_id,
             jellyfin_item_id=ci.item_id,
             path=ci.path,
-            res=int(ci.res),
+            res=copy_res(ci),
             hdr=ci.hdr,
             hebrew_subs=ci.hebrew_subs,
             size_bytes=ci.size_bytes,
@@ -200,9 +200,11 @@ async def _run(session, clients: Clients) -> ScanResult:
     existing = {t.jellyfin_id: t for t in session.scalars(select(Title)).all()}
     present = {t.jellyfin_id for t in library}
     for jid, row in existing.items():
-        if jid not in present:  # no FK enforcement: delete units explicitly, then the title
+        if jid not in present:  # no FK enforcement: delete units and copies explicitly, then the title
             for u in session.scalars(select(Unit).where(Unit.title_id == row.id)).all():
                 session.delete(u)
+            for c in session.scalars(select(Copy).where(Copy.title_id == row.id)).all():
+                session.delete(c)
             session.delete(row)
     session.commit()
 
@@ -255,8 +257,10 @@ async def _run(session, clients: Clients) -> ScanResult:
                 if not bazarr_done:
                     bazarr_subs = await clients.bazarr.has_subs(t.kind, arr_id)
                     bazarr_done = True
-                if bazarr_subs is not None:
-                    local.local_hebrew_subs = bazarr_subs  # display only
+                if bazarr_subs is True:
+                    # feeds the subtitle rule and the display; a Bazarr "no" never turns
+                    # unknown Jellyfin stream data (None) into "no Hebrew subtitles"
+                    local.local_hebrew_subs = True
             seen.add(season)
             unit = units.get(season)
             if unit is None:

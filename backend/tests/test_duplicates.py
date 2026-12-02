@@ -51,6 +51,17 @@ def test_suggest_keep_order():
     assert keep_rank(big) == (int(Res.HD), False, False, 20)
 
 
+def test_unknown_resolution_ranks_lowest():
+    from sweeparr.duplicates import UNKNOWN_RES, copy_res, res_name
+
+    unknown = cp(size=999)
+    unknown.res = UNKNOWN_RES
+    sd = cp(Res.SD, size=1)
+    assert suggest_keep([unknown, sd]) is sd
+    assert copy_res(CopyInfo("i", "/p", None, False, False, 1)) == UNKNOWN_RES
+    assert res_name(UNKNOWN_RES) == "Unknown" and res_name(int(Res.SD)) == "SD"
+
+
 def test_group_status_import_first():
     tracked, extra = cp(tracked=True), cp(Res.UHD, keep=True)
     assert group_status([tracked, extra]) == "import_first"
@@ -107,6 +118,7 @@ def test_api_lists_only_groups(authed):
     copies = {c["copyId"]: c for c in g["copies"]}
     assert copies[k]["keep"] and copies[k]["tracked"] and copies[k]["reason"] == "kept copy"
     assert copies[e]["deletable"] is True and copies[e]["reason"] is None
+    assert (copies[k]["res"], copies[e]["res"]) == ("UHD", "HD")  # I2: names, not ints
     assert set(copies[e]) == {"copyId", "path", "res", "hdr", "hebrewSubs", "sizeBytes",
                               "tracked", "keep", "deletable", "reason"}
 
