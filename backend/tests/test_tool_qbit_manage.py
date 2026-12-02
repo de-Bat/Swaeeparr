@@ -8,6 +8,7 @@ import pytest
 from sweeparr import tools
 from sweeparr.http import UpstreamError
 from sweeparr.tools.base import ToolConfig, ToolStat, checked_settings, guard, invalid_changes, needs_confirm
+from sweeparr.tools import qbit_manage as qbm
 from sweeparr.tools.qbit_manage import COMMANDS, QbitManageTool
 
 FIX = Path(__file__).parent / "fixtures" / "qbit_manage"
@@ -331,3 +332,32 @@ async def test_rejected_api_key_is_upstream_error(fake):
         with pytest.raises(UpstreamError) as exc:
             await bad.test()
     assert exc.value.status == 401
+
+
+# ---- confirm for runs (I5) ----------------------------------------------------------------
+
+
+async def test_run_confirm_empty_while_dry_run_on_or_unknown(tool, fake):
+    assert await tool.confirm_for_job("rem_unregistered", None) == []
+    del fake.config["data"]["commands"]["dry_run"]
+    assert await tool.confirm_for_job("rem_unregistered", None) == []  # run sends dry_run=true
+    del fake.config["data"]["commands"]
+    assert await tool.confirm_for_job(None, None) == []
+
+
+async def test_run_confirm_names_deleting_commands_when_dry_run_off(tool, fake):
+    commands = fake.config["data"]["commands"]
+    commands["dry_run"], commands["skip_cleanup"] = False, True
+    (text,) = await tool.confirm_for_job("rem_unregistered", None)
+    assert "Remove unregistered torrents" in text and "really remove unregistered torrents" in text
+    assert await tool.confirm_for_job("tag_update", None) == []
+    assert await tool.confirm_for_job("tag_nohardlinks", None) == []  # v5: tagging only
+    texts = await tool.confirm_for_job(None, None)  # enabled: cat/tag update, rem_orphaned, share_limits
+    assert len(texts) == 2 and "orphaned" in texts[0] and "share limits" in texts[1]
+    assert await tool.confirm_for_job("rem_orphaned", True) == []  # toggles are refused anyway
+
+
+async def test_run_confirm_mentions_cleanup_when_not_skipped(tool, fake):
+    fake.config["data"]["commands"]["dry_run"] = False  # fixture: skip_cleanup false
+    texts = await tool.confirm_for_job("tag_update", None)
+    assert texts == [qbm.CLEANUP_TEXT]

@@ -118,6 +118,17 @@ FIXED_SECTIONS = {
 }
 RENDERED = ("commands", "settings", "share_limits", "recyclebin", "orphaned")
 
+# commands that remove torrents or files when dry run is off -> what they do (tag_nohardlinks only
+# tags in v5: its cleanup moved to share limits; recheck only resumes)
+DELETING_COMMANDS = {
+    "rem_unregistered": "remove unregistered torrents and their files",
+    "rem_orphaned": "move orphaned files out of the download folder (deleted per the orphaned settings)",
+    "share_limits": "apply share limits: groups with cleanup on or a Remove action remove torrents",
+}
+CLEANUP_TEXT = (
+    "This run will also empty old files from the recycle bin and orphaned folders (skip cleanup is off)"
+)
+
 DESTRUCTIVE_ACTIONS = ("Remove", "RemoveWithContent")  # config.py DESTRUCTIVE_SHARE_LIMIT_ACTIONS
 
 RUN_TIMEOUT = httpx.Timeout(10.0, read=60.0)  # run-command answers when the run has finished
@@ -309,18 +320,33 @@ class QbitManageTool:
             raise UpstreamError(SERVICE, resp.status_code, "expected JSON")
         return resp.json()
 
+    async def confirm_for_job(self, job_id: str | None, enabled: bool | None) -> list[str]:
+        if enabled is not None:
+            return []  # commands are not toggleable jobs (set_job_enabled refuses)
+        if job_id is not None and job_id not in COMMANDS:
+            return []  # run() refuses it
+        commands = _commands(await self._config()) or {}
+        # run() sends unknown dry_run / skip_cleanup as true: only an explicit false really acts
+        if commands.get("dry_run") is not False:
+            return []
+        selected = _selected(commands, job_id)
+        texts = [
+            f"Running {COMMANDS[c]} now: dry run is off, so qbit_manage will really {DELETING_COMMANDS[c]}"
+            for c in selected
+            if c in DELETING_COMMANDS
+        ]
+        if selected and commands.get("skip_cleanup") is False:
+            texts.append(CLEANUP_TEXT)
+        return texts
+
     async def run(self, job_id: str | None) -> str:
         if job_id is not None and job_id not in COMMANDS:
             raise UpstreamError(SERVICE, 400, f"unknown qbit_manage command '{job_id}'")
         data = await self._config()
         commands = _commands(data) or {}
-        if job_id is None:
-            # "all" = the commands switched on in the config's commands section
-            selected = [c for c in COMMANDS if commands.get(c) is True]
-            if not selected:
-                return "No commands are enabled in qbit_manage's config"
-        else:
-            selected = [job_id]
+        selected = _selected(commands, job_id)
+        if not selected:
+            return "No commands are enabled in qbit_manage's config"
         # a web-API run ignores the config's commands section (dry_run, skip_cleanup, ...) and defaults
         # them to false: send the config's values; unknown dry_run / skip_cleanup = keep (no deletions)
         def flag(name: str, unknown: bool) -> bool:
@@ -390,6 +416,13 @@ class QbitManageTool:
             path for path, sent in flatten(changes).items() if not _same(get_path(values, path), sent)
         ]
         return SaveResult(values=values, mismatches=mismatches)
+
+
+def _selected(commands: dict, job_id: str | None) -> list[str]:
+    """The commands a run sends: the one asked for, or "all" = those switched on in the config."""
+    if job_id is not None:
+        return [job_id]
+    return [c for c in COMMANDS if commands.get(c) is True]
 
 
 def _check_share_limit_action(group: str, settings: dict) -> None:

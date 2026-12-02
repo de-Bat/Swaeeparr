@@ -101,6 +101,8 @@ class ToolAdapter(Protocol):
     settings_shape: ClassVar[dict]  # recorded shape_of() of the supported settings payload
     destructive_fields: ClassVar[dict[str, str]]  # "dotted.path=value" -> confirm text
     needs_login: ClassVar[bool] = False  # True if the tool authenticates with username/password
+    # True only if run/toggle are known to work on every version (the version guard is skipped for them)
+    safe_across_versions: ClassVar[bool] = False
 
     def __init__(self, http: httpx.AsyncClient, cfg: ToolConfig) -> None: ...
 
@@ -113,6 +115,11 @@ class ToolAdapter(Protocol):
     async def run(self, job_id: str | None) -> str: ...
 
     async def set_job_enabled(self, job_id: str, on: bool) -> None: ...
+
+    async def confirm_for_job(self, job_id: str | None, enabled: bool | None) -> list[str]:
+        """Confirm texts for a job toggle (enabled True/False) or a run (enabled None, job_id None =
+        all enabled jobs) that would really remove downloads or files; [] when nothing to confirm."""
+        ...
 
     async def get_settings(self) -> SettingsResult: ...
 

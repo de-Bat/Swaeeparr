@@ -186,3 +186,27 @@ def test_dashboard_counts_radarr_file_once_for_split_movie(authed, seed):
     body = authed.get(f"{API}/dashboard").json()
     assert body["totals"]["reclaimableBytes"] == 10 * GB
     assert body["sweeparr"]["removeCount"] == 2 and body["sweeparr"]["duplicateGroups"] == 1
+
+
+def test_tools_job_first_run_at_startup(monkeypatch, tmp_path):
+    """I4: the tools cache is filled at startup, not 5 minutes later."""
+    from datetime import datetime
+
+    from fastapi.testclient import TestClient
+
+    from sweeparr import scheduler as sched
+    from sweeparr.main import create_app
+
+    seen = {}
+    original = sched.AsyncIOScheduler.add_job
+
+    def spy(self, func, trigger=None, *args, **kw):
+        seen[kw.get("id")] = kw
+        return original(self, func, trigger, *args, **kw)
+
+    monkeypatch.setattr(sched.AsyncIOScheduler, "add_job", spy)
+    with TestClient(create_app(tmp_path)):
+        pass
+    first = seen["tools"]["next_run_time"]
+    assert abs((datetime.now(first.tzinfo) - first).total_seconds()) < 60
+    assert "next_run_time" not in seen["scan"]

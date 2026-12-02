@@ -56,6 +56,13 @@ JOB_NAMES = {
     "CustomFormatScoreSyncer": "Custom format score sync",
 }
 NOT_TRIGGERABLE = {"SeekerJob"}  # Cleanuparr refuses manual triggers of the Seeker
+# jobs that remove downloads when dry run is off -> what they remove (Blacklist sync only pushes
+# patterns to qBittorrent; the score syncer and Seeker never remove anything)
+DELETING_JOBS = {
+    "QueueCleaner": "remove stalled and failed downloads from your arrs and download clients",
+    "MalwareBlocker": "remove downloads with blocked files from your arrs and download clients",
+    "DownloadCleaner": "remove finished seeding downloads from your download clients",
+}
 
 _BLOCKLIST = {"enabled": "bool", "blocklistType": "str", "blocklistPath": "null"}
 
@@ -276,8 +283,34 @@ class CleanuparrTool:
         if saved.mismatches:
             raise UpstreamError(SERVICE, 200, f"{self.name} did not store {job_id} enabled={on}")
 
+    async def confirm_for_job(self, job_id: str | None, enabled: bool | None) -> list[str]:
+        if enabled is False:
+            return []
+        settings = await self._settings()
+        if settings["general"].get("dryRun") is True:
+            return []  # unknown dry run = confirm
+        if job_id is None:  # "all jobs" runs the enabled cleaning jobs
+            jobs = [j for j, section in JOB_SECTIONS.items() if settings[section].get("enabled")]
+        else:
+            jobs = [job_id]
+        verb = "Turning on" if enabled else "Running"
+        return [
+            f"{verb} {JOB_NAMES[j]}: dry run is off, so Cleanuparr will really {DELETING_JOBS[j]}"
+            for j in jobs
+            if j in DELETING_JOBS
+        ]
+
     async def get_settings(self) -> SettingsResult:
-        return SettingsResult(values=await self._settings(), writable=True, reason=None)
+        values = await self._settings()
+        # switching on a cleaning job while dry run is off (or unknown) removes downloads for real
+        fields = dict(type(self).destructive_fields)
+        if values["general"].get("dryRun") is not True:
+            for job, effect in DELETING_JOBS.items():
+                fields[f"{JOB_SECTIONS[job]}.enabled=true"] = (
+                    f"{JOB_NAMES[job]} on while dry run is off: Cleanuparr will really {effect}"
+                )
+        self.destructive_fields = fields
+        return SettingsResult(values=values, writable=True, reason=None)
 
     async def put_settings(self, changes: dict) -> SaveResult:
         unknown = [s for s in changes if s not in SECTIONS]

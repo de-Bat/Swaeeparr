@@ -33,6 +33,8 @@ class FakeTool:
     values: dict = {}
     fail = False
     calls: list = []
+    writable = True
+    job_confirm: list = []  # texts confirm_for_job returns
 
     def __init__(self, http, cfg: ToolConfig):
         self.cfg = cfg
@@ -51,7 +53,7 @@ class FakeTool:
             reachable=True,
             version=FakeTool.version,
             supported=True,
-            writable=True,
+            writable=FakeTool.writable,
             dry_run=FakeTool.values["general"]["dryRun"],
             running=False,
             last_run=None,
@@ -72,6 +74,10 @@ class FakeTool:
     async def set_job_enabled(self, job_id, on):
         FakeTool.calls.append(("toggle", job_id, on))
 
+    async def confirm_for_job(self, job_id, enabled):
+        FakeTool.calls.append(("confirm", job_id, enabled))
+        return list(FakeTool.job_confirm)
+
     async def get_settings(self) -> SettingsResult:
         self._check()
         return SettingsResult(values=FakeTool.values, writable=True, reason=None)
@@ -90,6 +96,9 @@ def fake(monkeypatch):
     FakeTool.values = {"general": {"dryRun": True, "interval": 5}}
     FakeTool.fail = False
     FakeTool.calls = []
+    FakeTool.writable = True
+    FakeTool.job_confirm = []
+    monkeypatch.delattr(FakeTool, "safe_across_versions", raising=False)
     return FakeTool
 
 
@@ -310,3 +319,67 @@ def test_settings_put_whole_float_for_int_field_needs_confirm_and_saves_int(auth
     sent = [c[1] for c in fake.calls if c[0] == "put"]
     assert sent == [{"general": {"interval": 0}}]
     assert type(sent[0]["general"]["interval"]) is int
+
+
+# ---- run / toggle: confirm (I5), version guard (I6), cache refresh (I4) ------------------------
+
+RUN_CONFIRM = "Running Queue cleaner: dry run is off, so Fake will really remove downloads"
+
+
+def _acted(fake):
+    return [c for c in fake.calls if c[0] in ("run", "toggle")]
+
+
+@pytest.mark.parametrize(
+    "path,body,expected",
+    [
+        ("run", {"jobId": "queue_cleaner"}, ("confirm", "queue_cleaner", None)),
+        ("run", {}, ("confirm", None, None)),
+        ("jobs/queue_cleaner", {"enabled": True}, ("confirm", "queue_cleaner", True)),
+    ],
+)
+def test_run_and_toggle_need_confirm(authed, fake, path, body, expected):
+    _configure()
+    fake.job_confirm = [RUN_CONFIRM]
+    r = authed.post(f"{API}/tools/fake/{path}", json=body)
+    assert r.status_code == 409 and r.json() == {"needsConfirm": [RUN_CONFIRM]}
+    assert expected in fake.calls and _acted(fake) == [] and _history() == []
+    r = authed.post(f"{API}/tools/fake/{path}", json={**body, "confirmed": ["something else"]})
+    assert r.status_code == 409 and _acted(fake) == []
+    r = authed.post(f"{API}/tools/fake/{path}", json={**body, "confirmed": [RUN_CONFIRM]})
+    assert r.status_code == 200 and len(_acted(fake)) == 1 and len(_history()) == 1
+
+
+@pytest.mark.parametrize("path,body", [("run", {}), ("jobs/queue_cleaner", {"enabled": False})])
+def test_run_and_toggle_refused_when_version_not_writable(authed, fake, path, body):
+    _configure()
+    fake.writable, fake.version = False, "3.0.0"
+    r = authed.post(f"{API}/tools/fake/{path}", json=body)
+    assert r.status_code == 409
+    assert r.json() == {"readOnly": "Fake 3.0.0 is not supported by this Sweeparr — use Fake directly"}
+    assert _acted(fake) == [] and _history() == []
+    fake.safe_across_versions = True
+    assert authed.post(f"{API}/tools/fake/{path}", json=body).status_code == 200
+    assert len(_acted(fake)) == 1
+
+
+def _cached(tool_id="fake"):
+    with get_session() as s:
+        return SettingsStore(s).get(f"tool_status.{tool_id}")
+
+
+@pytest.mark.parametrize("path,body", [("run", {}), ("jobs/queue_cleaner", {"enabled": True})])
+def test_run_and_toggle_refresh_tool_cache(authed, fake, path, body):
+    _configure()
+    assert _cached() is None
+    assert authed.post(f"{API}/tools/fake/{path}", json=body).status_code == 200
+    cached = _cached()
+    assert cached["at"] and cached["status"]["version"] == "2.1.0"
+
+
+def test_saving_enabled_config_refreshes_tool(authed, fake):
+    body = {"url": "http://fake", "apiKey": "k", "enabled": False}
+    assert authed.put(f"{API}/tools/fake/config", json=body).status_code == 200
+    assert _cached() is None  # disabled: nothing fetched
+    assert authed.put(f"{API}/tools/fake/config", json={**body, "enabled": True}).status_code == 200
+    assert _cached()["status"]["reachable"] is True

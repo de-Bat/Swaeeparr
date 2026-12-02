@@ -54,19 +54,22 @@ async def _refresh_one(tool_id: str, http, cfg) -> dict:
         return {"error": str(exc) or type(exc).__name__}
 
 
+async def refresh_tool(http, tool_id: str) -> None:
+    """Fetch and cache one tool's status + 7-day summary (nothing for a disabled tool)."""
+    with get_session() as session:
+        cfg = load_tool_config(SettingsStore(session), tool_id)
+    if not cfg.enabled:
+        return
+    result = await _refresh_one(tool_id, http, cfg)
+    with get_session() as session:
+        SettingsStore(session).put(_tool_key(tool_id), {"at": _now_iso(), **result})
+
+
 async def refresh_tools(app) -> None:
-    """Fetch status + 7-day summary of every enabled tool and cache it in settings."""
+    """Refresh every registered tool (refresh_tool skips disabled ones) and record the run."""
+    await asyncio.gather(*(refresh_tool(app.state.http, tool_id) for tool_id in TOOLS))
     with get_session() as session:
-        store = SettingsStore(session)
-        configs = {tid: load_tool_config(store, tid) for tid in TOOLS}
-    enabled = {tid: cfg for tid, cfg in configs.items() if cfg.enabled}
-    results = await asyncio.gather(*(_refresh_one(t, app.state.http, c) for t, c in enabled.items()))
-    now = _now_iso()
-    with get_session() as session:
-        store = SettingsStore(session)
-        for tool_id, result in zip(enabled, results):
-            store.put(_tool_key(tool_id), {"at": now, **result})
-        store.put(TOOLS_KEY, {"lastRun": now})
+        SettingsStore(session).put(TOOLS_KEY, {"lastRun": _now_iso()})
 
 
 def freed_30d_bytes(db: Session) -> int:

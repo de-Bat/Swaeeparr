@@ -82,6 +82,7 @@ def start_scheduler(app) -> AsyncIOScheduler:
         IntervalTrigger(minutes=5, timezone=tz),
         args=[app],
         id=TOOLS_JOB_ID,
+        next_run_time=datetime.now(tz),  # first refresh at startup, not 5 minutes later
         coalesce=True,
         max_instances=1,
         replace_existing=True,

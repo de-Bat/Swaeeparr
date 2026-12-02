@@ -280,3 +280,44 @@ async def test_general_save_sends_live_auth_unchanged(tool, fake):
 def test_dry_run_confirm_mentions_history_purge():
     text = CleanuparrTool.destructive_fields["general.dryRun=false"]
     assert "dry-run history" in text
+
+
+# ---- confirm for job toggles / runs (I5) --------------------------------------------------
+
+
+async def test_job_confirm_empty_while_dry_run_on(tool, fake):
+    assert fake.config["general"]["dryRun"] is True
+    assert await tool.confirm_for_job("QueueCleaner", True) == []
+    assert await tool.confirm_for_job(None, None) == []
+
+
+async def test_job_confirm_when_dry_run_off(tool, fake):
+    fake.config["general"]["dryRun"] = False
+    (text,) = await tool.confirm_for_job("MalwareBlocker", True)
+    assert text.startswith("Turning on Malware blocker: dry run is off")
+    assert await tool.confirm_for_job("MalwareBlocker", False) == []  # pausing never deletes
+    (text,) = await tool.confirm_for_job("QueueCleaner", None)
+    assert text.startswith("Running Queue cleaner: dry run is off")
+    # run all = the enabled cleaning jobs (queue + download cleaner in the fixtures)
+    texts = await tool.confirm_for_job(None, None)
+    assert [t.split(":")[0] for t in texts] == ["Running Queue cleaner", "Running Download cleaner"]
+    # jobs that never remove downloads need no confirm
+    assert await tool.confirm_for_job("BlacklistSynchronizer", True) == []
+    assert await tool.confirm_for_job("CustomFormatScoreSyncer", None) == []
+
+
+async def test_job_confirm_unknown_dry_run_confirms(tool, fake):
+    del fake.config["general"]["dryRun"]
+    assert len(await tool.confirm_for_job("DownloadCleaner", True)) == 1
+
+
+async def test_enabling_cleaning_job_in_settings_needs_confirm_when_dry_run_off(tool, fake):
+    await tool.get_settings()
+    assert needs_confirm(tool, {"queue_cleaner": {"enabled": True}}) == []  # dry run on
+    fake.config["general"]["dryRun"] = False
+    await tool.get_settings()
+    texts = needs_confirm(
+        tool, {s: {"enabled": True} for s in ("queue_cleaner", "malware_blocker", "download_cleaner", "blacklist_sync")}
+    )
+    assert [t.split(" on while")[0] for t in texts] == ["Queue cleaner", "Malware blocker", "Download cleaner"]
+    assert needs_confirm(tool, {"queue_cleaner": {"enabled": False}}) == []

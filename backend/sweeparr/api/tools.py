@@ -9,6 +9,7 @@ from pydantic.alias_generators import to_camel
 from sqlalchemy.orm import Session
 
 from sweeparr import scan
+from sweeparr.api.dashboard import refresh_tool
 from sweeparr.api.deps import get_db, get_http
 from sweeparr.api.schemas import CamelModel
 from sweeparr.http import UpstreamError
@@ -136,7 +137,9 @@ async def get_config(tool_id: str, db: Session = Depends(get_db)) -> dict:
 
 
 @router.put("/{tool_id}/config")
-async def put_config(tool_id: str, body: ToolConfigBody, db: Session = Depends(get_db)) -> dict:
+async def put_config(
+    tool_id: str, body: ToolConfigBody, db: Session = Depends(get_db), http=Depends(get_http)
+) -> dict:
     cls = _tool_class(tool_id)
     store = SettingsStore(db)
     existing = load_tool_config(store, tool_id)
@@ -150,6 +153,8 @@ async def put_config(tool_id: str, body: ToolConfigBody, db: Session = Depends(g
     save_tool_config(store, tool_id, cfg)
     if body.ack_yaml_warning is not None:
         store.put(_ack_key(tool_id), body.ack_yaml_warning)
+    if cfg.enabled:  # the dashboard shows the tool at once, not after the next refresh
+        await refresh_tool(http, tool_id)
     return _config_view(cls, load_tool_config(store, tool_id), store.get(_ack_key(tool_id)) is True)
 
 
@@ -171,36 +176,63 @@ async def get_status(tool_id: str, db: Session = Depends(get_db), http=Depends(g
     return _view(await _upstream(adapter.status()))
 
 
+async def _action_blocked(
+    adapter: ToolAdapter, job_id: str | None, enabled: bool | None, confirmed: list[str]
+) -> JSONResponse | None:
+    """409 when the tool version is not writable, or when the run/toggle really removes downloads
+    or files and its confirm texts were not all sent back (same shape as the settings PUT)."""
+    status = await _upstream(adapter.status())
+    if not status.writable and getattr(adapter, "safe_across_versions", False) is not True:
+        version = status.version or "(unknown version)"
+        reason = f"{adapter.name} {version} is not supported by this Sweeparr — use {adapter.name} directly"
+        return JSONResponse({"readOnly": reason}, status_code=409)
+    texts = await _upstream(adapter.confirm_for_job(job_id, enabled))
+    missing = [t for t in texts if t not in confirmed]
+    if missing:
+        return JSONResponse({"needsConfirm": missing}, status_code=409)
+    return None
+
+
 class RunBody(CamelModel):
     job_id: str | None = None
+    confirmed: list[str] = []
 
 
 @router.post("/{tool_id}/run")
 async def run_tool(
     tool_id: str, body: RunBody | None = None, db: Session = Depends(get_db), http=Depends(get_http)
-) -> dict:
+):
     job_id = body.job_id if body else None
     if job_id is not None:
         _check_job_id(job_id)
     adapter = _adapter(tool_id, db, http)
+    blocked = await _action_blocked(adapter, job_id, None, body.confirmed if body else [])
+    if blocked is not None:
+        return blocked
     message = await _upstream(adapter.run(job_id))
     _record(db, adapter, "tool_run", [f"Run now: {job_id or 'all jobs'}"])
+    await refresh_tool(http, tool_id)
     return {"message": message}
 
 
 class JobBody(CamelModel):
     enabled: bool
+    confirmed: list[str] = []
 
 
 @router.post("/{tool_id}/jobs/{job_id}")
 async def set_job(
     tool_id: str, job_id: str, body: JobBody, db: Session = Depends(get_db), http=Depends(get_http)
-) -> dict:
+):
     _check_job_id(job_id)
     adapter = _adapter(tool_id, db, http)
+    blocked = await _action_blocked(adapter, job_id, body.enabled, body.confirmed)
+    if blocked is not None:
+        return blocked
     await _upstream(adapter.set_job_enabled(job_id, body.enabled))
     verb = "Enable" if body.enabled else "Disable"
     _record(db, adapter, "tool_toggle", [f"{verb} job: {job_id}"])
+    await refresh_tool(http, tool_id)
     return {"ok": True}
 
 
